@@ -413,6 +413,7 @@
                   terceros: rawData?.terceros || [],
                   nombre: rawData?.nombre || '',
                   nombreOmitido: !!rawData?.nombreOmitido,
+                  foto: rawData?.foto || '',
                   moneda: rawData?.moneda || 'COP ($)',
                   idioma: rawData?.idioma || 'Español'
                 };
@@ -503,9 +504,14 @@
           </div>
         );
 
-        const LogoHeaderMIA = ({ logoCustom }) => (
+        const LogoHeaderMIA = ({ logoCustom, foto, onFoto }) => (
           <div className="flex items-center">
-            {logoCustom ? <img src={logoCustom} alt="Logo" className="w-9 h-9 mr-2 rounded-lg object-contain border border-[#D4AF37]/30" /> : null}
+            <button onClick={onFoto} aria-label="Mi foto" className="relative mr-2 shrink-0">
+              {foto
+                ? <img src={foto} alt="Mi foto" className="w-10 h-10 rounded-full object-cover border-2 border-[#D4AF37]/70" />
+                : (logoCustom ? <img src={logoCustom} alt="Logo" className="w-10 h-10 rounded-xl object-contain border border-[#D4AF37]/30" /> : <img src="mia-apple-touch-icon-180.png" alt="MIA" className="w-10 h-10 rounded-xl object-contain border border-[#D4AF37]/30" />)}
+              <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#D4AF37] text-[#0D211A] flex items-center justify-center text-[9px] leading-none">📷</span>
+            </button>
             <span style={{ fontFamily: 'Georgia, serif', fontWeight: 'bold', fontSize: '20px', letterSpacing: '4px', color: '#D4AF37' }}>MIA</span>
           </div>
         );
@@ -532,6 +538,8 @@
           const [terceros, setTerceros] = useState([]);
           const [nombreUsuario, setNombreUsuario] = useState('');
           const [nombreOmitido, setNombreOmitido] = useState(false);
+          const [fotoUsuario, setFotoUsuario] = useState('');
+          const [modalFoto, setModalFoto] = useState(false);
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
 
@@ -595,6 +603,22 @@
             setNombreOmitido(false);
             setModalNombre(null);
           };
+          const elegirFoto = (archivo) => {
+            if (!archivo || !/^image\//.test(archivo.type)) { notificar('Foto', 'Elige una imagen (JPG o PNG).'); return; }
+            const url = URL.createObjectURL(archivo);
+            const img = new Image();
+            img.onload = () => {
+              const lado = 160, c = document.createElement('canvas');
+              c.width = lado; c.height = lado;
+              const m = Math.min(img.width, img.height);
+              c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, lado, lado);
+              URL.revokeObjectURL(url);
+              setFotoUsuario(c.toDataURL('image/jpeg', 0.8));
+              setModalFoto(false);
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); notificar('Foto', 'No se pudo leer esa imagen.'); };
+            img.src = url;
+          };
           const omitirNombre = () => { if (!nombreUsuario) setNombreOmitido(true); setModalNombre(null); };
 
           // Estado de la prueba gratis: banner de días y bloqueo al vencer
@@ -627,6 +651,7 @@
                   setTerceros(cloudData.terceros || []);
                   setNombreUsuario(cloudData.nombre || '');
                   setNombreOmitido(!!cloudData.nombreOmitido);
+                  setFotoUsuario(cloudData.foto || '');
                   if (cloudData.moneda) setMonedaSeleccionada(cloudData.moneda);
                   if (cloudData.idioma) setIdiomaSeleccionado(cloudData.idioma);
                 }
@@ -644,10 +669,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombre: nombreUsuario, nombreOmitido, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombreUsuario, nombreOmitido, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -728,6 +753,8 @@
             setCuentasPorPagar([]);
             setTerceros([]);
             setNombreUsuario('');
+            setFotoUsuario('');
+            setModalFoto(false);
             setNombreOmitido(false);
             setModalNombre(null);
             preguntoNombreRef.current = false;
@@ -1488,6 +1515,23 @@
 
           return (
             <div className="flex flex-col h-full bg-[#0D211A] relative w-full text-slate-100">
+              {modalFoto && (
+                <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-5" onClick={() => setModalFoto(false)}>
+                  <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3 text-center" onClick={(e) => e.stopPropagation()}>
+                    <h3 className="text-base font-bold text-[#D4AF37]">Tu foto</h3>
+                    <div className="flex justify-center">
+                      {fotoUsuario ? <img src={fotoUsuario} alt="" className="w-24 h-24 rounded-full object-cover border-2 border-[#D4AF37]/70" /> : <img src="mia-apple-touch-icon-180.png" alt="" className="w-24 h-24 rounded-2xl object-contain border border-[#D4AF37]/30" />}
+                    </div>
+                    <p className="text-xs text-emerald-200/80">Personaliza MIA con tu foto. Solo la ves tú.</p>
+                    <label className="block w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm cursor-pointer">
+                      {fotoUsuario ? 'Cambiar foto' : 'Elegir foto'}
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => { elegirFoto(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+                    </label>
+                    {fotoUsuario && <button onClick={() => { setFotoUsuario(''); setModalFoto(false); }} className="w-full text-xs text-red-300 font-semibold hover:underline">Quitar foto</button>}
+                    <button onClick={() => setModalFoto(false)} className="w-full text-xs text-emerald-300 font-semibold hover:underline">Cerrar</button>
+                  </div>
+                </div>
+              )}
               {modalNombre && (
                 <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-5">
                   <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3">
@@ -1506,7 +1550,7 @@
                 </div>
               )}
               <div className="p-3 px-5 flex justify-between items-center bg-[#112A20] border-b border-[#D4AF37]/20 shadow-md">
-                <LogoHeaderMIA logoCustom={logoGlobal} />
+                <LogoHeaderMIA logoCustom={logoGlobal} foto={fotoUsuario} onFoto={() => setModalFoto(true)} />
                 <div className="flex items-center gap-2">
                   {esSuperAdmin && (
                     <button onClick={() => setTab('admin')} className="bg-[#D4AF37]/20 text-[#D4AF37] px-3.5 py-1.5 rounded-xl text-xs font-bold border border-[#D4AF37]/50">Admin</button>
