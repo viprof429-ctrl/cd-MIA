@@ -25,6 +25,22 @@
             body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: white !important; color: black !important; }
         }
         html, body { height: 100%; width: 100%; margin: 0; padding: 0; background-color: #0D211A; overflow: hidden; }
+        .mw { position: relative; width: 100%; aspect-ratio: 1.586; background: #0F3B28; border-radius: 22px; overflow: hidden; border: 1px solid rgba(212,175,55,.45); container-type: inline-size; color: #D4AF37; box-shadow: 0 12px 30px rgba(0,0,0,.35); font-family: system-ui, sans-serif; }
+        .mw .fondo { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .mw .cab { position: absolute; left: 5%; top: 7%; display: flex; align-items: center; gap: 3%; }
+        .mw .cab img { width: 44px; height: 44px; width: 13cqw; height: 13cqw; display: block; }
+        .mw .titulo { white-space: nowrap; font-family: Georgia, serif; font-weight: 700; font-size: 22px; font-size: 7cqw; color: #E3C56B; letter-spacing: .5px; }
+        .mw .chip { position: absolute; left: 5.5%; top: 35%; display: flex; align-items: center; gap: 3%; }
+        .mw .chip .oro { width: 40px; height: 30px; width: 12cqw; height: 9cqw; border-radius: 6px; background: #C9A24A; position: relative; }
+        .mw .chip .oro i { position: absolute; background: #8a6b1f; }
+        .mw .chip svg { width: 26px; height: 26px; width: 8cqw; height: 8cqw; }
+        .mw .saldo { position: absolute; left: 5.5%; right: 5.5%; top: 56%; }
+        .mw .etq { font-size: 9.5px; font-size: 2.9cqw; letter-spacing: .12em; color: #D4AF37; font-weight: 600; text-transform: uppercase; }
+        .mw .monto { font-family: Georgia, serif; font-size: 32px; font-size: 9.6cqw; font-weight: 700; color: #F0D98A; line-height: 1.15; margin-top: 1%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mw .pie { position: absolute; left: 5.5%; right: 4.5%; bottom: 6%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .mw .nom { font-size: 12px; font-size: 3.7cqw; letter-spacing: .16em; color: #D4AF37; font-weight: 600; text-transform: uppercase; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mw .nom.vacio { opacity: .75; text-decoration: underline; text-underline-offset: 3px; }
+        .mw .ajus { font-size: 11px; font-size: 3.4cqw; color: #7fe0b4; font-weight: 600; background: none; border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; gap: 4px; }
     </style>
 </head>
 <body class="flex justify-center items-center w-full h-full text-slate-100">
@@ -395,6 +411,8 @@
                   cuentasPorCobrar: rawData?.cuentasPorCobrar || rawData?.cuentas_por_cobrar || [],
                   cuentasPorPagar: rawData?.cuentasPorPagar || rawData?.cuentas_por_pagar || [],
                   terceros: rawData?.terceros || [],
+                  nombre: rawData?.nombre || '',
+                  nombreOmitido: !!rawData?.nombreOmitido,
                   moneda: rawData?.moneda || 'COP ($)',
                   idioma: rawData?.idioma || 'Español'
                 };
@@ -512,6 +530,10 @@
           const [cuentasPorCobrar, setCuentasPorCobrar] = useState([]);
           const [cuentasPorPagar, setCuentasPorPagar] = useState([]);
           const [terceros, setTerceros] = useState([]);
+          const [nombreUsuario, setNombreUsuario] = useState('');
+          const [nombreOmitido, setNombreOmitido] = useState(false);
+          const [modalNombre, setModalNombre] = useState(null); // null | { valor }
+          const preguntoNombreRef = useRef(false);
 
           const [categoriasGasto] = useState(CATEGORIAS_GASTO_BASE);
           const [categoriasIngreso] = useState(CATEGORIAS_INGRESO_BASE);
@@ -559,6 +581,22 @@
             return () => clearInterval(t);
           }, [!!(sesion && sesion.refresh_token)]);
 
+          // Preguntar el nombre o apodo una sola vez (después de cargar los datos de la nube)
+          useEffect(() => {
+            if (sesion && datosCargados && !preguntoNombreRef.current) {
+              preguntoNombreRef.current = true;
+              if (!nombreUsuario && !nombreOmitido) setModalNombre({ valor: '' });
+            }
+          }, [datosCargados, sesion]);
+          const guardarNombre = () => {
+            const v = String((modalNombre && modalNombre.valor) || '').trim().replace(/\s+/g, ' ');
+            if (!v) { notificar('Falta el nombre', 'Escribe tu nombre o un apodo.'); return; }
+            setNombreUsuario(v.slice(0, 24));
+            setNombreOmitido(false);
+            setModalNombre(null);
+          };
+          const omitirNombre = () => { if (!nombreUsuario) setNombreOmitido(true); setModalNombre(null); };
+
           // Estado de la prueba gratis: banner de días y bloqueo al vencer
           useEffect(() => {
             if (!sesion || !sesion.access_token) { setAcceso(null); return; }
@@ -587,6 +625,8 @@
                   setCuentasPorCobrar(cloudData.cuentasPorCobrar || []);
                   setCuentasPorPagar(cloudData.cuentasPorPagar || []);
                   setTerceros(cloudData.terceros || []);
+                  setNombreUsuario(cloudData.nombre || '');
+                  setNombreOmitido(!!cloudData.nombreOmitido);
                   if (cloudData.moneda) setMonedaSeleccionada(cloudData.moneda);
                   if (cloudData.idioma) setIdiomaSeleccionado(cloudData.idioma);
                 }
@@ -604,10 +644,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombre: nombreUsuario, nombreOmitido, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombreUsuario, nombreOmitido, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -687,6 +727,10 @@
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
             setTerceros([]);
+            setNombreUsuario('');
+            setNombreOmitido(false);
+            setModalNombre(null);
+            preguntoNombreRef.current = false;
           };
 
           const simboloMoneda = monedaSeleccionada.includes('USD') ? '$' : monedaSeleccionada.includes('EUR') ? '€' : '$';
@@ -1444,6 +1488,17 @@
 
           return (
             <div className="flex flex-col h-full bg-[#0D211A] relative w-full text-slate-100">
+              {modalNombre && (
+                <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-5">
+                  <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3">
+                    <h3 className="text-base font-bold text-[#D4AF37]">¿Cómo quieres que te llame?</h3>
+                    <p className="text-xs text-emerald-200/80">Escribe tu nombre o un apodo. Saldrá en tu tarjeta MIA Wallet.</p>
+                    <input autoFocus type="text" maxLength={24} value={modalNombre.valor} onChange={(e) => setModalNombre({ valor: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') guardarNombre(); }} placeholder="Ej. Álvaro" className="w-full bg-[#0D211A] text-white rounded-xl p-3 border border-emerald-900/50 text-sm outline-none" />
+                    <button onClick={guardarNombre} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm">Guardar</button>
+                    <button onClick={omitirNombre} className="w-full text-xs text-emerald-300 font-semibold hover:underline">Ahora no</button>
+                  </div>
+                </div>
+              )}
               {acceso && acceso.tipo === 'prueba' && (
                 <div className="bg-[#D4AF37] text-[#0D211A] text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
                   <span>🎁 Prueba gratis: te {acceso.dias === 1 ? 'queda 1 día' : 'quedan ' + acceso.dias + ' días'}</span>
@@ -1463,15 +1518,31 @@
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
                   <div>
-                    <div className="bg-gradient-to-br from-[#112A20] to-[#1B4332] rounded-3xl p-5 mb-5 shadow-xl border border-[#D4AF37]/40 text-white relative overflow-hidden">
-                      <div className="absolute -right-8 -bottom-8 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl"></div>
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-[11px] font-extrabold text-[#D4AF37] tracking-wider">{t.patrimonio} ({monedaSeleccionada})</span>
-                        <button onClick={() => setTab('cuentas')} className="text-emerald-300 text-xs font-bold hover:underline">{t.ajustarSaldos}</button>
+                    <div className="mw" role="group" aria-label="MIA Wallet">
+                      <svg className="fondo" viewBox="0 0 320 202" preserveAspectRatio="none" aria-hidden="true">
+                        <g stroke="#D4AF37" strokeOpacity=".22" strokeWidth="1" fill="none">
+                          <path d="M0 150 L190 40 L320 120" /><path d="M60 202 L230 70 L320 90" /><path d="M150 0 L320 60" /><path d="M0 60 L120 0" /><path d="M200 202 L320 130" />
+                        </g>
+                        <g stroke="#D4AF37" strokeOpacity=".12" strokeWidth="1" fill="none"><path d="M0 110 L150 30 L320 170" /><path d="M90 0 L250 120" /></g>
+                      </svg>
+                      <div className="cab">
+                        <img src="mia-logo-dorado.png" alt="" />
+                        <span className="titulo">MIA Wallet</span>
                       </div>
-                      <h2 className="text-3xl font-black my-2 tracking-tight text-white">{formatoCOP(patrimonioTotal, simboloMoneda)}</h2>
-                      <p className="text-[11px] text-emerald-200/80">{t.subPatrimonio}</p>
+                      <div className="chip" aria-hidden="true">
+                        <div className="oro"><i style={{ left: 0, right: 0, top: '48%', height: 1 }}></i><i style={{ top: 0, bottom: 0, left: '35%', width: 1 }}></i><i style={{ top: 0, bottom: 0, right: '35%', width: 1 }}></i></div>
+                        <svg viewBox="0 0 26 26" fill="none" stroke="#D4AF37" strokeWidth="2" strokeLinecap="round"><path d="M8 7c3 3.5 3 8.5 0 12" /><path d="M13 4c4.5 5 4.5 13 0 18" /><path d="M18 1c6 6.5 6 17.5 0 24" strokeOpacity=".7" /></svg>
+                      </div>
+                      <div className="saldo">
+                        <div className="etq">{t.patrimonio} ({monedaSeleccionada})</div>
+                        <div className="monto">{formatoCOP(patrimonioTotal, simboloMoneda)}</div>
+                      </div>
+                      <div className="pie">
+                        <button onClick={() => setModalNombre({ valor: nombreUsuario })} className={'nom' + (nombreUsuario ? '' : ' vacio')} aria-label="Cambiar nombre">{nombreUsuario || 'Pon tu nombre'}</button>
+                        <button onClick={() => setTab('cuentas')} className="ajus">⚙ {t.ajustarSaldos.replace('⚙️', '').trim()}</button>
+                      </div>
                     </div>
+                    <p className="text-[11px] text-emerald-200/70 text-center mt-2 mb-5">{t.subPatrimonio}</p>
 
                     <div className="flex justify-between items-center mb-3">
                       <h3 className="text-base font-bold text-slate-100">{t.fondosActivos}</h3>
