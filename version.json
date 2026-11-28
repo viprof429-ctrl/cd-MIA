@@ -1,0 +1,9 @@
+{
+  "version": "2026-11-28.1",
+  "titulo": "MIA se actualizó para mejorar",
+  "notas": [
+    "Busca terceros por nombre o cédula al registrar movimientos",
+    "Pega el mensaje de tu banco y MIA llena los datos",
+    "Crea y edita terceros desde CxC / CxP"
+  ]
+}
