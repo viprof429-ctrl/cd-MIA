@@ -600,6 +600,7 @@
 
           // ===== Terceros: buscador, ficha y formulario =====
           const [buscaTercero, setBuscaTercero] = useState('');
+          const [buscaAbierta, setBuscaAbierta] = useState(false);
           const [destinoTercero, setDestinoTercero] = useState('mov'); // mov | cxc | cxp
           const [modoTercero, setModoTercero] = useState(null); // null | 'nuevo' | 'editar'
           const [tcf, setTcf] = useState({ cc: '', nombre: '', telefono: '', correo: '' });
@@ -630,23 +631,25 @@
           const terceroActual = terceroCC ? listaTerceros.find(x => x.cc === terceroCC.trim()) : null;
           const resultadosTercero = (() => {
             const v = normTxt(buscaTercero.trim());
-            if (!v) return [];
-            return listaTerceros.filter(x => normTxt(x.nombre).includes(v) || String(x.cc).toLowerCase().includes(v)).slice(0, 8);
+            const orden = [...listaTerceros].sort((x, y) => String(x.nombre).localeCompare(String(y.nombre), 'es'));
+            const filtrados = v ? orden.filter(x => normTxt(x.nombre).includes(v) || String(x.cc).toLowerCase().includes(v)) : orden;
+            return filtrados.slice(0, 60);
           })();
-          useEffect(() => { setModoTercero(null); setBuscaTercero(''); }, [tipoMovimiento, categoriaSeleccionada, tab]);
+          useEffect(() => { setModoTercero(null); setBuscaTercero(''); setBuscaAbierta(false); }, [tipoMovimiento, categoriaSeleccionada, tab]);
 
           const fijarTercero = (destino, cc, nombre) => {
             if (destino === 'cxc') { setTerceroCCReg(cc); setTerceroNombreReg(nombre); }
             else if (destino === 'cxp') { setTerceroCCRegP(cc); setTerceroNombreRegP(nombre); }
             else { setTerceroCC(cc); setTerceroNombre(nombre); }
           };
-          const elegirTercero = (destino, x) => { fijarTercero(destino, x.cc, x.nombre); setBuscaTercero(''); };
+          const elegirTercero = (destino, x) => { fijarTercero(destino, x.cc, x.nombre); setBuscaTercero(''); setBuscaAbierta(false); };
           const quitarTercero = (destino) => { fijarTercero(destino, '', ''); };
           const abrirTerceroForm = (modo, base, destino) => {
             setTcf(base ? { cc: base.cc, nombre: base.nombre, telefono: base.telefono || '', correo: base.correo || '' } : { cc: '', nombre: '', telefono: '', correo: '' });
             setDestinoTercero(destino);
             setModoTercero(modo);
             setBuscaTercero('');
+            setBuscaAbierta(false);
           };
           const guardarTerceroForm = () => {
             const cc = tcf.cc.trim();
@@ -710,14 +713,14 @@
                     <div className="relative">
                       <div className="flex items-center gap-2 bg-[#0D211A] border border-[#D4AF37]/70 rounded-xl px-3">
                         <span className="text-sm">🔎</span>
-                        <input type="text" value={buscaTercero} onChange={(e) => setBuscaTercero(e.target.value)} placeholder="Buscar tercero por nombre o cédula..." className="flex-1 bg-transparent text-white py-2.5 text-xs outline-none font-medium min-w-0" />
+                        <input type="text" value={buscaTercero} onChange={(e) => { setBuscaTercero(e.target.value); setBuscaAbierta(true); }} onFocus={() => setBuscaAbierta(true)} onClick={() => setBuscaAbierta(true)} onBlur={() => setBuscaAbierta(false)} placeholder="Buscar tercero por nombre o cédula..." className="flex-1 bg-transparent text-white py-2.5 text-xs outline-none font-medium min-w-0" />
                       </div>
-                      {buscaTercero.trim() && (
+                      {buscaAbierta && (
                         <div className="absolute left-0 right-0 top-full mt-1 bg-[#0D211A] border border-emerald-900/60 rounded-xl overflow-hidden z-20 max-h-56 overflow-y-auto shadow-xl">
                           {resultadosTercero.length === 0 ? (
-                            <div className="p-3 text-[11px] text-emerald-300/80">Sin resultados.{permiteNuevo ? ' Usa "Nuevo tercero".' : ' Regístralo primero en CxC / CxP.'}</div>
+                            <div className="p-3 text-[11px] text-emerald-300/80">{listaTerceros.length === 0 ? 'Aún no tienes terceros registrados.' : 'Sin resultados.'}{permiteNuevo ? ' Usa "Nuevo tercero".' : ' Regístralo primero en CxC / CxP.'}</div>
                           ) : resultadosTercero.map((x) => (
-                            <button key={x.cc} onClick={() => elegirTercero(destino, x)} className="w-full text-left px-3 py-2.5 flex justify-between items-center gap-2 border-b border-[#16382D] last:border-0 hover:bg-[#16382D]">
+                            <button key={x.cc} onMouseDown={(e) => { e.preventDefault(); elegirTercero(destino, x); }} className="w-full text-left px-3 py-2.5 flex justify-between items-center gap-2 border-b border-[#16382D] last:border-0 hover:bg-[#16382D]">
                               <span className="min-w-0">
                                 <span className="block text-xs font-bold text-white truncate">{x.nombre}</span>
                                 <span className="block text-[10px] text-emerald-300/70">CC/NIT {x.cc}</span>
