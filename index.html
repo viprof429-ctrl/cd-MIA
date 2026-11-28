@@ -116,6 +116,108 @@
           return parseInt(inputStr.toString().replace(/\D/g, ''), 10) || 0;
         };
 
+
+        // ===== Leer mensajes del banco (todo se procesa en el celular, no se envía a ningún servidor) =====
+        const normBanco = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+        const parseMontoBanco = (str) => {
+          let n = String(str).replace(/\s/g, '');
+          const lastDot = n.lastIndexOf('.'), lastComa = n.lastIndexOf(',');
+          if (lastDot > -1 && lastComa > -1) {
+            const dec = Math.max(lastDot, lastComa);
+            n = n.slice(0, dec).replace(/[.,]/g, '') + '.' + n.slice(dec + 1);
+          } else if (lastDot > -1 || lastComa > -1) {
+            const partes = n.split(lastDot > -1 ? '.' : ',');
+            const ult = partes[partes.length - 1];
+            if (partes.length > 2 || ult.length === 3) n = partes.join('');
+            else n = partes[0] + '.' + ult;
+          }
+          const v = Math.round(parseFloat(n));
+          return isNaN(v) ? 0 : v;
+        };
+        const parseFechaBanco = (t) => {
+          let y, mo, d;
+          let m = t.match(/\b(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})\b/);
+          if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+          else {
+            m = t.match(/\b(\d{1,2})[-\/](\d{1,2})[-\/](\d{2,4})\b/);
+            if (!m) return '';
+            d = +m[1]; mo = +m[2]; y = +m[3]; if (y < 100) y += 2000;
+          }
+          if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+          return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        };
+        const bonitoBanco = (x) => {
+          let r = String(x || '').replace(/[*#]+\s*\d+/g, '').replace(/\s+/g, ' ').trim();
+          if (r === r.toUpperCase()) r = r.toLowerCase().replace(/(^|\s)(\S)/g, (_, a, b) => a + b.toUpperCase());
+          return r.slice(0, 40).trim();
+        };
+        const analizarMensajeBanco = (texto, cuentasLista) => {
+          const t = String(texto || '').replace(/\s+/g, ' ').trim();
+          const n = normBanco(t);
+          // valor: primer monto que no sea saldo o disponible
+          let valor = 0, finMonto = 0;
+          const reMonto = /(?:\$|COP|COL\$)\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+          let primero = null, mm;
+          while ((mm = reMonto.exec(t)) !== null) {
+            const antes = normBanco(t.slice(Math.max(0, mm.index - 30), mm.index));
+            if (!primero) primero = mm;
+            if (/saldo|disponible/.test(antes)) continue;
+            valor = parseMontoBanco(mm[1]); finMonto = mm.index + mm[0].length; break;
+          }
+          if (!valor && primero) { valor = parseMontoBanco(primero[1]); finMonto = primero.index + primero[0].length; }
+          if (!valor) {
+            const mv = t.match(/valor(?: de)?\s*:?\s*(\d[\d.,]*)/i);
+            if (mv) { valor = parseMontoBanco(mv[1]); finMonto = mv.index + mv[0].length; }
+          }
+          // tipo
+          const fuerteGasto = /transferiste|enviaste|pagaste|compraste|compra|retiro|debito|se debit|cargo|giro|avance/.test(n);
+          const ing = /recibiste|recibio|te enviaron|te transfirieron|te consignaron|te pagaron|te abonaron|abono recibido|consignacion|deposito|acredit|ingreso|transferencia recibida|pago recibido|te llego/.test(n);
+          let tipo = '';
+          if (ing && !fuerteGasto) tipo = 'Ingreso';
+          else if (fuerteGasto) tipo = 'Gasto';
+          else if (ing) tipo = 'Ingreso';
+          else if (/pago/.test(n)) tipo = 'Gasto';
+          // concepto
+          const resto = t.slice(finMonto);
+          const reCon = tipo === 'Ingreso' ? /\bde\s+(.+?)(?=\s+(?:con|desde|el|la|a las|en tu|en su|usando|tarjeta|cuenta|cta|saldo|\d{1,2}[\/-])|[.,;:]|$)/gi
+                                          : /\b(?:en|a)\s+(.+?)(?=\s+(?:con|desde|el|la|a las|usando|tarjeta|cuenta|cta|saldo|\d{1,2}[\/-])|[.,;:]|$)/gi;
+          let concepto = '', cm;
+          while ((cm = reCon.exec(resto)) !== null) {
+            if (/^(tu|su|la|el|mi|las|los|un|una|\d|\*)/i.test(cm[1])) continue;
+            concepto = bonitoBanco(cm[1]); if (concepto) break;
+          }
+          if (!concepto) {
+            const antes = t.slice(0, Math.max(0, finMonto));
+            const m1 = antes.match(/\b(?:pago|compra|pagaste|compraste)\s+(?:de|en|a)\s+(.+?)(?=\s+(?:por|con|valor)\b|\s*[$.,;:]|$)/i);
+            if (m1 && !/^(tu|su|la|el|mi|\d|\$)/i.test(m1[1])) concepto = bonitoBanco(m1[1]);
+          }
+          if (!concepto) {
+            const m2 = resto.match(/\bpor\s+(?![$\d])(.+?)(?=\s+(?:el|con|desde|a las|en)\b|[.,;:]|$)/i);
+            if (m2) concepto = bonitoBanco(m2[1]);
+          }
+          // categoría sugerida (nunca las de tercero, porque piden elegir un tercero)
+          let categoria = '';
+          if (tipo === 'Gasto') {
+            if (/supermercado|\bd1\b|exito|\bara\b|olimpica|jumbo|tienda|restaurante|rappi|domicilio|mercado|panader|carulla|frisby|crepes|pizza/.test(n)) categoria = 'Alimentación';
+            else if (/uber|didi|cabify|taxi|gasolina|terpel|primax|peaje|transmilenio|tullave|sitp|parqueadero|beat/.test(n)) categoria = 'Transporte';
+            else if (/\bepm\b|codensa|enel|acueducto|claro|movistar|tigo|\betb\b|internet|arriendo|gas natural|vanti|energia|agua/.test(n)) categoria = 'Servicios / Hogar';
+            else if (/cine|netflix|spotify|disney|\bbar\b|concierto|cinecolombia|hbo|prime video|youtube/.test(n)) categoria = 'Ocio / Salidas';
+            else if (/farmacia|drogas|drogueria|cruz verde|\beps\b|clinica|medic|hospital|odontolog/.test(n)) categoria = 'Salud';
+            else if (/colegio|universidad|curso|matricula|academia|icetex/.test(n)) categoria = 'Educación';
+            else categoria = 'Otros Gastos';
+          } else if (tipo === 'Ingreso') {
+            categoria = /nomina|salario|sueldo/.test(n) ? 'Salario / Nómina' : 'Otros Ingresos';
+          }
+          // cuenta: si el mensaje nombra el banco y existe esa cuenta
+          let cuentaId = '', cuentaNombre = '';
+          (cuentasLista || []).some(c => {
+            const nom = normBanco(c.nombre).trim();
+            if (nom.length >= 4 && n.includes(nom)) { cuentaId = c.id; cuentaNombre = c.nombre; return true; }
+            return false;
+          });
+          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre };
+        };
+
         const notificar = (titulo, mensaje) => {
           if (typeof window !== 'undefined') window.alert(`${titulo}\n\n${mensaje}`);
         };
@@ -601,6 +703,9 @@
           // ===== Terceros: buscador, ficha y formulario =====
           const [buscaTercero, setBuscaTercero] = useState('');
           const [buscaAbierta, setBuscaAbierta] = useState(false);
+          const [mostrarPegar, setMostrarPegar] = useState(false);
+          const [textoPegado, setTextoPegado] = useState('');
+          const [resumenLectura, setResumenLectura] = useState(null);
           const [destinoTercero, setDestinoTercero] = useState('mov'); // mov | cxc | cxp
           const [modoTercero, setModoTercero] = useState(null); // null | 'nuevo' | 'editar'
           const [tcf, setTcf] = useState({ cc: '', nombre: '', telefono: '', correo: '' });
@@ -675,6 +780,31 @@
             setModoTercero(null);
             setBuscaTercero('');
             notificar(modoTercero === 'nuevo' ? 'Tercero guardado' : 'Tercero actualizado', nombre);
+          };
+
+          const pegarDelPortapapeles = async () => {
+            try {
+              const tx = await navigator.clipboard.readText();
+              if (tx) setTextoPegado(tx);
+              else notificar('Portapapeles vacío', 'Copia primero el mensaje del banco.');
+            } catch (e) {
+              notificar('No pude leer el portapapeles', 'Mantén presionado en el cuadro de texto y elige "Pegar".');
+            }
+          };
+          const leerMensajeBanco = () => {
+            const r = analizarMensajeBanco(textoPegado, cuentas);
+            if (!r.valor) { notificar('No encontré el valor', 'Revisa que el mensaje incluya el monto, por ejemplo $45.000.'); return; }
+            const tipo = r.tipo || tipoMovimiento;
+            const cats = tipo === 'Gasto' ? categoriasGasto : categoriasIngreso;
+            setTipoMovimiento(tipo);
+            setCategoriaSeleccionada(cats.includes(r.categoria) ? r.categoria : cats[cats.length - 1]);
+            setValorDisplay(formatearInputEnVivo(String(r.valor)));
+            setFechaMovimiento(r.fecha || fechaHoy());
+            setConcepto(r.concepto || '');
+            if (r.cuentaId) setCuentaSeleccionada(r.cuentaId);
+            setResumenLectura({ tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
+            setTextoPegado('');
+            setMostrarPegar(false);
           };
 
           const renderTerceroBloque = (destino, ccSel, permiteNuevo, permiteEditar) => {
@@ -958,6 +1088,7 @@
             setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov }, ...prev]);
             setConcepto('');
             setValorDisplay('');
+            setResumenLectura(null);
             notificar('¡Registrado!', `${tipoMovimiento} guardado con éxito.`);
           };
 
@@ -1365,6 +1496,33 @@
                         <button onClick={() => { setTipoMovimiento('Gasto'); setCategoriaSeleccionada(categoriasGasto[0]); }} className={`flex-1 py-2.5 rounded-2xl font-bold text-sm transition ${tipoMovimiento === 'Gasto' ? 'bg-[#EF4444] text-white shadow-lg' : 'bg-[#112A20] text-slate-300'}`}>{t.gasto}</button>
                         <button onClick={() => { setTipoMovimiento('Ingreso'); setCategoriaSeleccionada(categoriasIngreso[0]); }} className={`flex-1 py-2.5 rounded-2xl font-bold text-sm transition ${tipoMovimiento === 'Ingreso' ? 'bg-[#10B981] text-[#0D211A] shadow-lg font-black' : 'bg-[#112A20] text-slate-300'}`}>{t.ingreso}</button>
                       </div>
+                      {!mostrarPegar ? (
+                        <button onClick={() => setMostrarPegar(true)} className="w-full border border-[#D4AF37]/60 text-[#D4AF37] font-bold py-2.5 rounded-2xl text-xs hover:bg-[#D4AF37]/10 transition">📋 Pegar mensaje del banco</button>
+                      ) : (
+                        <div className="bg-[#112A20] p-3.5 rounded-2xl border border-[#D4AF37]/40 space-y-2">
+                          <label className="text-xs font-bold text-[#D4AF37] block">Pega aquí el mensaje de tu banco</label>
+                          <textarea value={textoPegado} onChange={(e) => setTextoPegado(e.target.value)} rows={4} placeholder="Ej. Bancolombia le informa compra por $45.000 en TIENDA D1 el 28/11/2026..." className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none resize-none"></textarea>
+                          <div className="flex gap-2">
+                            <button onClick={pegarDelPortapapeles} className="flex-1 border border-emerald-900/60 text-emerald-200 font-bold py-2 rounded-xl text-xs">Pegar del portapapeles</button>
+                            <button onClick={leerMensajeBanco} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">Leer mensaje</button>
+                          </div>
+                          <button onClick={() => { setMostrarPegar(false); setTextoPegado(''); }} className="w-full text-[11px] text-emerald-300 font-semibold hover:underline">Cancelar</button>
+                          <p className="text-[10px] text-emerald-300/70">El mensaje se lee en tu celular y no se guarda ni se envía a ningún lado.</p>
+                        </div>
+                      )}
+                      {resumenLectura && (
+                        <div className="bg-[#0D211A] border border-[#D4AF37]/40 rounded-2xl p-3 text-xs space-y-1">
+                          <div className="flex justify-between items-start gap-2">
+                            <p className="font-bold text-[#D4AF37]">Esto leí del mensaje</p>
+                            <button onClick={() => setResumenLectura(null)} aria-label="Cerrar" className="text-emerald-300 font-bold shrink-0">✕</button>
+                          </div>
+                          <p className="text-emerald-100">{resumenLectura.tipo} · {formatoCOP(resumenLectura.valor, simboloMoneda)} · {resumenLectura.fecha}{resumenLectura.cuenta ? ' · ' + resumenLectura.cuenta : ''}</p>
+                          {resumenLectura.concepto && <p className="text-emerald-100">Concepto: {resumenLectura.concepto}</p>}
+                          <p className="text-[10px] text-amber-300/90">
+                            {[resumenLectura.sinTipo && 'No pude saber si es gasto o ingreso, revísalo', resumenLectura.sinConcepto && 'Escribe el concepto', resumenLectura.sinFecha && 'No vi la fecha, puse la de hoy'].filter(Boolean).join('. ') || 'Revisa los datos y pulsa Guardar Movimiento.'}
+                          </p>
+                        </div>
+                      )}
 
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.medioPago}</label>
