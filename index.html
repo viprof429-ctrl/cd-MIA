@@ -37,6 +37,7 @@
         .mw .saldo { position: absolute; left: 5.5%; right: 5.5%; top: 56%; }
         .mw .etq { font-size: 9.5px; font-size: 2.9cqw; letter-spacing: .12em; color: #D4AF37; font-weight: 600; text-transform: uppercase; }
         .mw .monto { font-family: Georgia, serif; font-size: 32px; font-size: 9.6cqw; font-weight: 700; color: #F0D98A; line-height: 1.15; margin-top: 1%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mw .ver { position: absolute; right: 5.5%; top: 9%; }
         .mw .acc { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
         .mw .pie { position: absolute; left: 5.5%; right: 5.5%; bottom: 6%; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
         .mw .nom { padding-bottom: 1px; font-size: 12px; font-size: 3.7cqw; letter-spacing: .16em; color: #D4AF37; font-weight: 600; text-transform: uppercase; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1574,6 +1575,7 @@
                         <img src="mia-logo-dorado.png" alt="" />
                         <span className="titulo">MIA Wallet</span>
                       </div>
+                      <button onClick={() => setTab('cuentas')} className="ajus ver">{t.verCuentas}</button>
                       <div className="chip" aria-hidden="true">
                         <div className="oro"><i style={{ left: 0, right: 0, top: '48%', height: 1 }}></i><i style={{ top: 0, bottom: 0, left: '35%', width: 1 }}></i><i style={{ top: 0, bottom: 0, right: '35%', width: 1 }}></i></div>
                         <svg viewBox="0 0 26 26" fill="none" stroke="#D4AF37" strokeWidth="2" strokeLinecap="round"><path d="M8 7c3 3.5 3 8.5 0 12" /><path d="M13 4c4.5 5 4.5 13 0 18" /><path d="M18 1c6 6.5 6 17.5 0 24" strokeOpacity=".7" /></svg>
@@ -1584,7 +1586,7 @@
                       </div>
                       <div className="pie">
                         <button onClick={() => setModalNombre({ valor: nombreUsuario })} className={'nom' + (nombreUsuario ? '' : ' vacio')} aria-label="Cambiar nombre">{nombreUsuario || 'Pon tu nombre'}</button>
-                        <div className="acc"><button onClick={() => setTab('cuentas')} className="ajus">{t.ajustarSaldos.replace('⚙️', '').trim()}</button><button onClick={() => setTab('cuentas')} className="ajus">{t.verCuentas}</button></div>
+                        <button onClick={() => setTab('cuentas')} className="ajus">{t.ajustarSaldos.replace('⚙️', '').trim()}</button>
                       </div>
                     </div>
                     <p className="text-[11px] text-emerald-200/70 text-center mt-2 mb-5">{t.subPatrimonio}</p>
