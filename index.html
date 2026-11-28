@@ -291,6 +291,7 @@
                   movimientos: rawData?.movimientos || rawData?.movimiento || [],
                   cuentasPorCobrar: rawData?.cuentasPorCobrar || rawData?.cuentas_por_cobrar || [],
                   cuentasPorPagar: rawData?.cuentasPorPagar || rawData?.cuentas_por_pagar || [],
+                  terceros: rawData?.terceros || [],
                   moneda: rawData?.moneda || 'COP ($)',
                   idioma: rawData?.idioma || 'Español'
                 };
@@ -407,6 +408,7 @@
           const [movimientos, setMovimientos] = useState([]);
           const [cuentasPorCobrar, setCuentasPorCobrar] = useState([]);
           const [cuentasPorPagar, setCuentasPorPagar] = useState([]);
+          const [terceros, setTerceros] = useState([]);
 
           const [categoriasGasto] = useState(CATEGORIAS_GASTO_BASE);
           const [categoriasIngreso] = useState(CATEGORIAS_INGRESO_BASE);
@@ -481,6 +483,7 @@
                   setMovimientos(cloudData.movimientos || []);
                   setCuentasPorCobrar(cloudData.cuentasPorCobrar || []);
                   setCuentasPorPagar(cloudData.cuentasPorPagar || []);
+                  setTerceros(cloudData.terceros || []);
                   if (cloudData.moneda) setMonedaSeleccionada(cloudData.moneda);
                   if (cloudData.idioma) setIdiomaSeleccionado(cloudData.idioma);
                 }
@@ -498,10 +501,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -580,6 +583,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
+            setTerceros([]);
           };
 
           const simboloMoneda = monedaSeleccionada.includes('USD') ? '$' : monedaSeleccionada.includes('EUR') ? '€' : '$';
@@ -593,6 +597,77 @@
 
           const [terceroCC, setTerceroCC] = useState('');
           const [terceroNombre, setTerceroNombre] = useState('');
+
+          // ===== Terceros: buscador, ficha y formulario =====
+          const [buscaTercero, setBuscaTercero] = useState('');
+          const [modoTercero, setModoTercero] = useState(null); // null | 'nuevo' | 'editar'
+          const [tcf, setTcf] = useState({ cc: '', nombre: '', telefono: '', correo: '' });
+          const normTxt = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          const parseTerceroStr = (x) => {
+            const m = String(x || '').match(/^(.*)\(([^()]*)\)\s*$/);
+            if (!m) return null;
+            const cc = m[2].trim();
+            if (!cc || /n\/a/i.test(cc)) return null;
+            return { cc, nombre: m[1].trim() };
+          };
+          const listaTerceros = (() => {
+            const mapa = new Map();
+            terceros.forEach(x => mapa.set(x.cc, { ...x }));
+            const et = {};
+            cuentasPorCobrar.forEach(c => {
+              const pr = parseTerceroStr(c.tercero); if (!pr) return;
+              if (!mapa.has(pr.cc)) mapa.set(pr.cc, { cc: pr.cc, nombre: pr.nombre, telefono: '', correo: '' });
+              if (c.saldoPendiente > 0) et[pr.cc] = 'Te debe';
+            });
+            cuentasPorPagar.forEach(c => {
+              const pr = parseTerceroStr(c.tercero); if (!pr) return;
+              if (!mapa.has(pr.cc)) mapa.set(pr.cc, { cc: pr.cc, nombre: pr.nombre, telefono: '', correo: '' });
+              if (c.saldoPendiente > 0) et[pr.cc] = et[pr.cc] ? 'Te debe y le debes' : 'Le debes';
+            });
+            return Array.from(mapa.values()).map(x => ({ ...x, etiqueta: et[x.cc] || '' }));
+          })();
+          const terceroActual = terceroCC ? listaTerceros.find(x => x.cc === terceroCC.trim()) : null;
+          const esPrestamoTercero = (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Préstamo de Terceros') || (tipoMovimiento === 'Gasto' && categoriaSeleccionada === 'Préstamos a Clientes');
+          const resultadosTercero = (() => {
+            const v = normTxt(buscaTercero.trim());
+            if (!v) return [];
+            return listaTerceros.filter(x => normTxt(x.nombre).includes(v) || String(x.cc).toLowerCase().includes(v)).slice(0, 8);
+          })();
+          useEffect(() => { setModoTercero(null); setBuscaTercero(''); }, [tipoMovimiento, categoriaSeleccionada]);
+
+          const elegirTercero = (x) => { setTerceroCC(x.cc); setTerceroNombre(x.nombre); setBuscaTercero(''); };
+          const quitarTercero = () => { setTerceroCC(''); setTerceroNombre(''); };
+          const abrirTerceroForm = (modo, base) => {
+            setTcf(base ? { cc: base.cc, nombre: base.nombre, telefono: base.telefono || '', correo: base.correo || '' } : { cc: '', nombre: '', telefono: '', correo: '' });
+            setModoTercero(modo);
+            setBuscaTercero('');
+          };
+          const guardarTerceroForm = () => {
+            const cc = tcf.cc.trim();
+            const nombre = tcf.nombre.trim().replace(/\s+/g, ' ');
+            const tel = tcf.telefono.trim();
+            const correo = tcf.correo.trim().toLowerCase();
+            const digitosTel = tel.replace(/\D/g, '');
+            if (!cc) { notificar('Falta la cédula o NIT', 'Escribe la cédula o NIT del tercero.'); return; }
+            if (!nombre) { notificar('Faltan los nombres', 'Escribe los nombres y apellidos del tercero.'); return; }
+            if (digitosTel.length < 7 || digitosTel.length > 15) { notificar('Teléfono no válido', 'Escribe un teléfono de 7 a 15 números.'); return; }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo)) { notificar('Correo no válido', 'Revisa que el correo esté bien escrito.'); return; }
+            if (modoTercero === 'nuevo' && listaTerceros.some(x => x.cc === cc)) {
+              notificar('Este tercero ya existe', 'Búscalo en el buscador para elegirlo.');
+              return;
+            }
+            setTerceros(prev => [...prev.filter(x => x.cc !== cc), { cc, nombre, telefono: tel, correo }]);
+            if (modoTercero === 'editar') {
+              const renombrar = (lista) => lista.map(c => { const pr = parseTerceroStr(c.tercero); return pr && pr.cc === cc ? { ...c, tercero: `${nombre} (${cc})` } : c; });
+              setCuentasPorCobrar(renombrar);
+              setCuentasPorPagar(renombrar);
+            }
+            setTerceroCC(cc);
+            setTerceroNombre(nombre);
+            setModoTercero(null);
+            setBuscaTercero('');
+            notificar(modoTercero === 'nuevo' ? 'Tercero guardado' : 'Tercero actualizado', nombre);
+          };
 
           const handleIdentificacionMovimientoChange = (cc) => {
             setTerceroCC(cc);
@@ -702,7 +777,7 @@
 
             if (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Abono de Terceros') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
-                notificar('Datos incompletos', 'Ingresa la Cédula o NIT y un valor válido.');
+                notificar('Datos incompletos', 'Busca y elige un tercero, e ingresa un valor válido.');
                 return;
               }
               let itemCxC = cuentasPorCobrar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
@@ -723,7 +798,7 @@
 
             if (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Préstamo de Terceros') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
-                notificar('Datos incompletos', 'Ingresa la Cédula o NIT y un valor válido.');
+                notificar('Datos incompletos', 'Busca y elige un tercero, e ingresa un valor válido.');
                 return;
               }
               let itemCxP = cuentasPorPagar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
@@ -741,7 +816,7 @@
 
             if (tipoMovimiento === 'Gasto' && categoriaSeleccionada === 'Préstamos a Clientes') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
-                notificar('Datos incompletos', 'Ingresa la Cédula o NIT y un valor válido.');
+                notificar('Datos incompletos', 'Busca y elige un tercero, e ingresa un valor válido.');
                 return;
               }
               let itemCxC = cuentasPorCobrar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
@@ -759,7 +834,7 @@
 
             if (tipoMovimiento === 'Gasto' && categoriaSeleccionada === 'Pago a Terceros') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
-                notificar('Datos incompletos', 'Ingresa la Cédula o NIT y un valor válido.');
+                notificar('Datos incompletos', 'Busca y elige un tercero, e ingresa un valor válido.');
                 return;
               }
               let itemCxP = cuentasPorPagar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
@@ -1216,10 +1291,84 @@
 
                       {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
                         (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
-                        <div className="bg-[#112A20] p-3.5 rounded-2xl border border-emerald-900/40 space-y-2">
-                          <label className="text-xs font-bold text-[#D4AF37] block">Identificación del Tercero (Llave Principal):</label>
-                          <input type="text" placeholder="Digita Cédula o NIT..." value={terceroCC} onChange={(e) => handleIdentificacionMovimientoChange(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-bold focus:ring-2 focus:ring-[#D4AF37]/50" />
-                          <input type="text" placeholder="Nombre completo autocompletado..." value={terceroNombre} onChange={(e) => setTerceroNombre(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-medium" />
+                        <div className="bg-[#112A20] p-3.5 rounded-2xl border border-emerald-900/40 space-y-2.5">
+                          <label className="text-xs font-bold text-[#D4AF37] block">Identificación del Tercero</label>
+                          {modoTercero ? (
+                            <div className="space-y-2">
+                              <p className="text-sm font-bold text-[#D4AF37]">{modoTercero === 'nuevo' ? 'Nuevo tercero' : 'Editar tercero'}</p>
+                              <div>
+                                <label className="text-[11px] text-emerald-300/80 block mb-1">Cédula o NIT *</label>
+                                <input type="text" value={tcf.cc} disabled={modoTercero === 'editar'} onChange={(e) => setTcf({ ...tcf, cc: e.target.value })} placeholder="Ej. 1067890123" className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-medium disabled:opacity-60 disabled:cursor-not-allowed" />
+                              </div>
+                              <div>
+                                <label className="text-[11px] text-emerald-300/80 block mb-1">Nombres y apellidos *</label>
+                                <input type="text" value={tcf.nombre} onChange={(e) => setTcf({ ...tcf, nombre: e.target.value })} placeholder="Ej. Ana María Rojas" className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-medium" />
+                              </div>
+                              <div>
+                                <label className="text-[11px] text-emerald-300/80 block mb-1">Teléfono *</label>
+                                <input type="tel" value={tcf.telefono} onChange={(e) => setTcf({ ...tcf, telefono: e.target.value })} placeholder="Ej. 300 123 4567" className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-medium" />
+                              </div>
+                              <div>
+                                <label className="text-[11px] text-emerald-300/80 block mb-1">Correo electrónico *</label>
+                                <input type="email" value={tcf.correo} onChange={(e) => setTcf({ ...tcf, correo: e.target.value })} placeholder="Ej. ana@correo.com" className="w-full bg-[#0D211A] text-white rounded-xl p-2.5 border border-emerald-900/50 text-xs outline-none font-medium" />
+                              </div>
+                              <div className="flex gap-2 pt-1">
+                                <button onClick={() => setModoTercero(null)} className="flex-1 border border-emerald-900/60 text-emerald-200 font-bold py-2.5 rounded-xl text-xs">Cancelar</button>
+                                <button onClick={guardarTerceroForm} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-xl text-xs">Guardar tercero</button>
+                              </div>
+                              <p className="text-[10px] text-emerald-300/70">* Obligatorios</p>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="relative">
+                                <div className="flex items-center gap-2 bg-[#0D211A] border border-[#D4AF37]/70 rounded-xl px-3">
+                                  <span className="text-sm">🔎</span>
+                                  <input type="text" value={buscaTercero} onChange={(e) => setBuscaTercero(e.target.value)} placeholder="Buscar tercero por nombre o cédula..." className="flex-1 bg-transparent text-white py-2.5 text-xs outline-none font-medium min-w-0" />
+                                </div>
+                                {buscaTercero.trim() && (
+                                  <div className="absolute left-0 right-0 top-full mt-1 bg-[#0D211A] border border-emerald-900/60 rounded-xl overflow-hidden z-20 max-h-56 overflow-y-auto shadow-xl">
+                                    {resultadosTercero.length === 0 ? (
+                                      <div className="p-3 text-[11px] text-emerald-300/80">Sin resultados.{esPrestamoTercero ? ' Usa "Nuevo tercero".' : ' Primero regístralo en CxC / CxP.'}</div>
+                                    ) : resultadosTercero.map((x) => (
+                                      <button key={x.cc} onClick={() => elegirTercero(x)} className="w-full text-left px-3 py-2.5 flex justify-between items-center gap-2 border-b border-[#16382D] last:border-0 hover:bg-[#16382D]">
+                                        <span className="min-w-0">
+                                          <span className="block text-xs font-bold text-white truncate">{x.nombre}</span>
+                                          <span className="block text-[10px] text-emerald-300/70">CC/NIT {x.cc}</span>
+                                        </span>
+                                        {x.etiqueta && <span className="text-[10px] text-[#D4AF37] shrink-0">{x.etiqueta}</span>}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              {esPrestamoTercero && (
+                                <button onClick={() => abrirTerceroForm('nuevo')} className="w-full border border-[#D4AF37]/70 text-[#D4AF37] font-bold py-2 rounded-xl text-xs">+ Nuevo tercero</button>
+                              )}
+                              {terceroActual ? (
+                                <div className="bg-[#0D211A] border border-emerald-900/50 rounded-xl p-3 space-y-2">
+                                  <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-full bg-[#1f4a3a] text-[#D4AF37] flex items-center justify-center text-xs font-bold shrink-0">{String(terceroActual.nombre || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()}</div>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-sm font-bold text-white truncate">{terceroActual.nombre}</p>
+                                      {terceroActual.etiqueta && <p className="text-[10px] text-[#D4AF37]">{terceroActual.etiqueta}</p>}
+                                    </div>
+                                    <button onClick={quitarTercero} className="text-[11px] text-emerald-300 font-semibold hover:underline shrink-0">Cambiar</button>
+                                  </div>
+                                  <div className="text-xs space-y-1">
+                                    <div className="flex justify-between gap-2"><span className="text-emerald-300/70">Cédula o NIT</span><span className="text-emerald-100">{terceroActual.cc}</span></div>
+                                    <div className="flex justify-between gap-2"><span className="text-emerald-300/70">Teléfono</span><span className="text-emerald-100">{terceroActual.telefono || '—'}</span></div>
+                                    <div className="flex justify-between gap-2"><span className="text-emerald-300/70">Correo</span><span className="text-emerald-100 truncate">{terceroActual.correo || '—'}</span></div>
+                                  </div>
+                                  {(!terceroActual.telefono || !terceroActual.correo) && (
+                                    <p className="text-[10px] text-amber-300/90">Faltan datos de contacto de este tercero.</p>
+                                  )}
+                                  <button onClick={() => abrirTerceroForm('editar', terceroActual)} className="w-full border border-emerald-900/60 text-emerald-200 font-bold py-2 rounded-xl text-xs">✏️ Editar tercero</button>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-emerald-300/70">Busca y elige un tercero{esPrestamoTercero ? ' o crea uno nuevo' : ''}.</p>
+                              )}
+                            </>
+                          )}
                         </div>
                       )}
 
