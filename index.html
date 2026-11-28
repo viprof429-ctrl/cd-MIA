@@ -1211,13 +1211,15 @@
             return true;
           });
 
+          const abonoDe = (i) => Math.max(0, (Number(i.valorTotal) || 0) - (Number(i.saldoPendiente) || 0));
+
           const exportarReporteCarteraCSV = () => {
-            let csvContent = "\uFEFFCC / NIT,Tercero,Concepto,Valor Total,Saldo Pendiente,Fecha Inicial,Vencimiento,Estado\n";
+            let csvContent = "\uFEFFCC / NIT,Tercero,Concepto,Valor Total,Abono,Saldo Pendiente,Fecha Inicial,Vencimiento,Estado\n";
             listaDeudasReporte.forEach(i => {
               const match = i.tercero.match(/^(.*?)\s*\(([^)]+)\)$/);
               const nombre = match ? match[1].trim() : i.tercero;
               const cc = match ? match[2].trim() : '';
-              csvContent += `${cc},${nombre},${i.concepto},${i.valorTotal},${i.saldoPendiente},${i.fechaInicial || ''},${i.vencimiento},${i.estado}\n`;
+              csvContent += `${cc},${nombre},${i.concepto},${i.valorTotal},${abonoDe(i)},${i.saldoPendiente},${i.fechaInicial || ''},${i.vencimiento},${i.estado}\n`;
             });
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
@@ -1244,13 +1246,13 @@
                 <h2>MIA - Reporte de ${repTipoCartera === 'CxC' ? 'Cuentas por Cobrar (CxC)' : 'Cuentas por Pagar (CxP)'}</h2>
                 <p><strong>Total Registros:</strong> ${listaDeudasReporte.length}</p><hr/>
                 <table>
-                  <thead><tr><th>CC / NIT</th><th>Tercero</th><th>Concepto</th><th>Valor Total</th><th>Saldo Pendiente</th><th>Vencimiento</th><th>Estado</th></tr></thead>
+                  <thead><tr><th>CC / NIT</th><th>Tercero</th><th>Concepto</th><th>Valor Total</th><th>Abono</th><th>Saldo Pendiente</th><th>Vencimiento</th><th>Estado</th></tr></thead>
                   <tbody>
                     ${listaDeudasReporte.map(i => {
                       const match = i.tercero.match(/^(.*?)\s*\(([^)]+)\)$/);
                       const nombre = match ? match[1].trim() : i.tercero;
                       const cc = match ? match[2].trim() : '';
-                      return `<tr><td><b>${cc}</b></td><td>${nombre}</td><td>${i.concepto}</td><td>${formatoCOP(i.valorTotal, simboloMoneda)}</td><td>${formatoCOP(i.saldoPendiente, simboloMoneda)}</td><td>${i.vencimiento}</td><td>${i.estado}</td></tr>`;
+                      return `<tr><td><b>${cc}</b></td><td>${nombre}</td><td>${i.concepto}</td><td>${formatoCOP(i.valorTotal, simboloMoneda)}</td><td>${formatoCOP(abonoDe(i), simboloMoneda)}</td><td>${formatoCOP(i.saldoPendiente, simboloMoneda)}</td><td>${i.vencimiento}</td><td>${i.estado}</td></tr>`;
                     }).join('')}
                   </tbody>
                 </table>

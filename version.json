@@ -4,6 +4,7 @@
   "notas": [
     "Busca terceros por nombre o cédula al registrar movimientos",
     "Pega el mensaje de tu banco y MIA llena los datos",
-    "Crea y edita terceros desde CxC / CxP"
+    "Crea y edita terceros desde CxC / CxP",
+    "Los reportes de cuentas por cobrar y por pagar ahora muestran la columna Abono"
   ]
 }
