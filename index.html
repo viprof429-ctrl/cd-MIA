@@ -542,6 +542,7 @@
           const [nombreOmitido, setNombreOmitido] = useState(false);
           const [fotoUsuario, setFotoUsuario] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
+          const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
 
@@ -620,6 +621,28 @@
             };
             img.onerror = () => { URL.revokeObjectURL(url); notificar('Foto', 'No se pudo leer esa imagen.'); };
             img.src = url;
+          };
+          const elegirLogoCuenta = (archivo, idCuenta) => {
+            if (!archivo || !/^image\//.test(archivo.type)) { notificar('Logo', 'Elige una imagen (JPG o PNG).'); return; }
+            const url = URL.createObjectURL(archivo);
+            const img = new Image();
+            img.onload = () => {
+              const lado = 96, c = document.createElement('canvas');
+              c.width = lado; c.height = lado;
+              const k = Math.min(lado / img.width, lado / img.height);
+              const w = img.width * k, h = img.height * k;
+              c.getContext('2d').drawImage(img, (lado - w) / 2, (lado - h) / 2, w, h);
+              URL.revokeObjectURL(url);
+              const logo = c.toDataURL('image/png');
+              setCuentas((prev) => prev.map((x) => (x.id === idCuenta ? { ...x, logo } : x)));
+              setModalLogoCuenta(null);
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); notificar('Logo', 'No se pudo leer esa imagen.'); };
+            img.src = url;
+          };
+          const quitarLogoCuenta = (idCuenta) => {
+            setCuentas((prev) => prev.map((x) => { if (x.id !== idCuenta) return x; const { logo, ...resto } = x; return resto; }));
+            setModalLogoCuenta(null);
           };
           const omitirNombre = () => { if (!nombreUsuario) setNombreOmitido(true); setModalNombre(null); };
 
@@ -1517,6 +1540,27 @@
 
           return (
             <div className="flex flex-col h-full bg-[#0D211A] relative w-full text-slate-100">
+              {modalLogoCuenta && (() => {
+                const cu = cuentas.find((x) => x.id === modalLogoCuenta);
+                if (!cu) return null;
+                return (
+                  <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-5" onClick={() => setModalLogoCuenta(null)}>
+                    <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3 text-center" onClick={(e) => e.stopPropagation()}>
+                      <h3 className="text-base font-bold text-[#D4AF37]">Logo de {cu.nombre}</h3>
+                      <div className="flex justify-center">
+                        {cu.logo ? <img src={cu.logo} alt="" className="w-20 h-20 rounded-2xl object-contain bg-white/95 p-1.5" /> : <span className="text-5xl">{cu.icono}</span>}
+                      </div>
+                      <p className="text-xs text-emerald-200/80">Elige la imagen del logo de tu banco o billetera desde tu dispositivo.</p>
+                      <label className="block w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm cursor-pointer">
+                        {cu.logo ? 'Cambiar logo' : 'Elegir logo'}
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => { elegirLogoCuenta(e.target.files && e.target.files[0], cu.id); e.target.value = ''; }} />
+                      </label>
+                      {cu.logo && <button onClick={() => quitarLogoCuenta(cu.id)} className="w-full text-xs text-red-300 font-semibold hover:underline">Quitar logo</button>}
+                      <button onClick={() => setModalLogoCuenta(null)} className="w-full text-xs text-emerald-300 font-semibold hover:underline">Cerrar</button>
+                    </div>
+                  </div>
+                );
+              })()}
               {modalFoto && (
                 <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-5" onClick={() => setModalFoto(false)}>
                   <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3 text-center" onClick={(e) => e.stopPropagation()}>
@@ -1704,7 +1748,9 @@
                       return (
                         <div key={c.id} className="bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 space-y-3">
                           <div className="flex items-center">
-                            <span className="text-3xl">{c.icono}</span>
+                            <button onClick={() => setModalLogoCuenta(c.id)} aria-label={'Logo de ' + c.nombre} className="shrink-0 w-12 h-12 flex items-center justify-center">
+                              {c.logo ? <img src={c.logo} alt="" className="w-12 h-12 rounded-xl object-contain bg-white/95 p-1" /> : <span className="text-3xl">{c.icono}</span>}
+                            </button>
                             <div className="ml-3 flex-1">
                               <h4 className="text-base font-bold text-slate-100">{c.nombre}</h4>
                               <p className="text-xs text-slate-400">Tipo: {c.tipo}</p>
