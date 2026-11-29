@@ -109,7 +109,7 @@
       var orden = mezclar(p.o.map(function (t, k) { return { t: t, ok: k === p.c }; }));
       respondida = false;
       el.innerHTML = '<div class="top"><h3>🧠 Trivia del Ahorro</h3><button class="mini" data-x="salir">‹ Volver</button></div>'
-        + '<div class="info"><span>Pregunta ' + (i + 1) + ' de ' + preguntas.length + '</span><span>Aciertos: ' + puntos + '</span></div>'
+        + '<div class="info"><span>Pregunta ' + (i + 1) + ' de ' + preguntas.length + '</span><span>Aciertos: <b id="mj-ac">' + puntos + '</b></span></div>'
         + '<div class="barra"><i style="width:' + (i / preguntas.length * 100) + '%"></i></div>'
         + '<div class="tarjeta"><p class="preg">' + esc(p.q) + '</p><div id="mj-ops"></div><div id="mj-sig"></div></div>';
       var cont = el.querySelector('#mj-ops');
@@ -121,6 +121,7 @@
           var ops = cont.querySelectorAll('.op');
           ops.forEach(function (x, k) { x.disabled = true; if (orden[k].ok) x.classList.add('bien'); });
           if (o.ok) puntos++; else b.classList.add('mal');
+          el.querySelector('#mj-ac').textContent = puntos;
           var sig = el.querySelector('#mj-sig');
           sig.innerHTML = '<div class="expl">' + (o.ok ? '✅ ¡Correcto! ' : '❌ No era esa. ') + esc(p.e) + '</div><button class="gran" type="button">' + (i + 1 >= preguntas.length ? 'Ver resultado' : 'Siguiente') + '</button>';
           sig.querySelector('button').addEventListener('click', function () { i++; pintar(); });
