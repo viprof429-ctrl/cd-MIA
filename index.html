@@ -1292,6 +1292,162 @@
           );
         };
 
+        // ===== Facturas adjuntas (Supabase Storage, carpeta privada por usuario) =====
+        const BUCKET_FACT = 'mia-facturas';
+        const CUPO_FACT = { completo: 314572800, prueba: 3145728 };
+        const MAX_FACT_GRATIS = 10;
+        const ANIOS_FACT = 5;
+        const fmtBytes = (b) => b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+        const factHeaders = (token, extra) => Object.assign({ apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token }, extra || {});
+        const comprimirImagen = (file) => new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file); const img = new Image();
+          img.onload = () => {
+            const hacer = (lado, q) => new Promise(ok => {
+              const esc = Math.min(1, lado / Math.max(img.width, img.height));
+              const c = document.createElement('canvas'); c.width = Math.round(img.width * esc); c.height = Math.round(img.height * esc);
+              const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(img, 0, 0, c.width, c.height);
+              c.toBlob(b => ok(b), 'image/jpeg', q);
+            });
+            hacer(1400, 0.72).then(b => (b && b.size > 450000) ? hacer(1100, 0.6) : b).then(b => { URL.revokeObjectURL(url); b ? resolve(b) : reject(new Error('no_imagen')); });
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('no_imagen')); };
+          img.src = url;
+        });
+        const listarFacturas = async (token, uid) => {
+          const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${BUCKET_FACT}`, { method: 'POST', headers: factHeaders(token, { 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ prefix: uid, limit: 1000, offset: 0, sortBy: { column: 'created_at', order: 'asc' } }) });
+          if (!res.ok) throw new Error('listar');
+          const arr = await res.json();
+          return (arr || []).filter(o => o && o.name && o.metadata).map(o => ({ path: uid + '/' + o.name, bytes: Number(o.metadata.size) || 0, creado: o.created_at, tipo: (o.metadata.mimetype || '').indexOf('pdf') >= 0 ? 'pdf' : 'img' }));
+        };
+        // sube un archivo (foto comprimida o PDF de máx. 2 MB) y devuelve los datos para guardar en el movimiento
+        const subirFactura = async (token, uid, file, archivosActuales, plan) => {
+          const esPdf = file.type === 'application/pdf';
+          if (!esPdf && file.type.indexOf('image/') !== 0) return { error: 'Elige una foto o un PDF.' };
+          if (plan === 'vencida' || plan === 'sin_acceso') return { error: 'Tu prueba terminó: adquiere MIA para guardar facturas.' };
+          const cupo = plan === 'completo' ? CUPO_FACT.completo : CUPO_FACT.prueba;
+          if (plan !== 'completo' && archivosActuales.length >= MAX_FACT_GRATIS) return { error: 'Versión gratuita: hasta ' + MAX_FACT_GRATIS + ' facturas. Con MIA completa guardas muchas más.', lleno: true };
+          const usado = archivosActuales.reduce((a, x) => a + x.bytes, 0);
+          let blob = file;
+          if (esPdf) { if (file.size > 2097152) return { error: 'El PDF pesa más de 2 MB. Toma una foto de la factura o reduce el PDF.' }; }
+          else { try { blob = await comprimirImagen(file); } catch (e) { return { error: 'No pude leer esa imagen.' }; } }
+          if (usado + blob.size > cupo) return { error: 'Tu almacenamiento de facturas está lleno. Borra las más antiguas para liberar espacio.', lleno: true };
+          const path = uid + '/' + Date.now() + (esPdf ? '.pdf' : '.jpg');
+          const mime = esPdf ? 'application/pdf' : 'image/jpeg';
+          const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET_FACT}/${path}`, { method: 'POST', headers: factHeaders(token, { 'Content-Type': mime }), body: blob });
+          if (!res.ok) return { error: (res.status === 403 || res.status === 400) ? 'No se pudo guardar: tu almacenamiento de facturas está lleno o tu plan no lo permite.' : 'No se pudo subir la factura. Intenta de nuevo.', lleno: res.status === 403 };
+          return { factura: { path, bytes: blob.size, tipo: esPdf ? 'pdf' : 'img', nombre: (file.name || (esPdf ? 'factura.pdf' : 'factura.jpg')).slice(0, 40) } };
+        };
+        const borrarFacturaNube = async (token, path) => {
+          try { const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET_FACT}/${path}`, { method: 'DELETE', headers: factHeaders(token) }); return r.ok; } catch (e) { return false; }
+        };
+        const urlFactura = async (token, path) => {
+          const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET_FACT}/${path}`, { method: 'POST', headers: factHeaders(token, { 'Content-Type': 'application/json' }), body: JSON.stringify({ expiresIn: 600 }) });
+          if (!res.ok) throw new Error('firma');
+          const j = await res.json(); return SUPABASE_URL + '/storage/v1' + j.signedURL;
+        };
+        const VisorFactura = ({ token, factura, onCerrar }) => {
+          const [url, setUrl] = React.useState(''); const [err, setErr] = React.useState('');
+          React.useEffect(() => { urlFactura(token, factura.path).then(setUrl).catch(() => setErr('No pude abrir la factura. Revisa tu conexión.')); }, [factura.path]);
+          return (
+            <div className="fixed inset-0 bg-black/80 z-[60] flex flex-col p-4" onClick={onCerrar}>
+              <div className="flex justify-between items-center mb-2"><span className="text-sm font-bold text-[#D4AF37]">🧾 Factura · {fmtBytes(factura.bytes)}</span><button className="text-white text-xl px-2" aria-label="Cerrar">✕</button></div>
+              <div className="flex-1 overflow-auto flex items-start justify-center" onClick={e => e.stopPropagation()}>
+                {err ? <p className="text-amber-300 text-sm mt-10">{err}</p> : !url ? <p className="text-slate-300 text-sm mt-10">Abriendo…</p> :
+                  factura.tipo === 'pdf' ? <a href={url} target="_blank" rel="noopener noreferrer" className="mt-10 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl px-5 py-3">Abrir el PDF</a> : <img src={url} alt="Factura" className="max-w-full rounded-xl" />}
+              </div>
+            </div>
+          );
+        };
+        const AdjuntarFactura = ({ token, uid, plan, factura, setFactura, archivos, onSubida, diferir }) => {
+          const [subiendo, setSubiendo] = React.useState(false); const [msg, setMsg] = React.useState('');
+          const elegir = async (e) => {
+            const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+            setSubiendo(true); setMsg('');
+            const r = await subirFactura(token, uid, f, archivos || [], plan);
+            setSubiendo(false);
+            if (r.error) { setMsg(r.error); return; }
+            if (factura && !diferir) borrarFacturaNube(token, factura.path);
+            setFactura(r.factura); if (onSubida) onSubida();
+          };
+          const quitar = () => { if (factura && !diferir) borrarFacturaNube(token, factura.path); setFactura(null); if (onSubida) onSubida(); };
+          return (
+            <div className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/40">
+              {factura ? (
+                <div className="flex items-center justify-between gap-2"><span className="text-xs text-emerald-200 truncate">🧾 Factura adjunta · {fmtBytes(factura.bytes)}</span><button onClick={quitar} className="text-xs text-red-300 font-bold shrink-0">Quitar</button></div>
+              ) : (
+                <div className="flex gap-2">
+                  <label className={'flex-1 text-center text-xs font-bold rounded-xl py-2.5 border border-emerald-700/50 text-emerald-300 cursor-pointer ' + (subiendo ? 'opacity-50' : '')}>📷 Foto<input type="file" accept="image/*" capture="environment" className="hidden" disabled={subiendo} onChange={elegir} /></label>
+                  <label className={'flex-1 text-center text-xs font-bold rounded-xl py-2.5 border border-emerald-700/50 text-emerald-300 cursor-pointer ' + (subiendo ? 'opacity-50' : '')}>📎 Archivo<input type="file" accept="image/*,application/pdf" className="hidden" disabled={subiendo} onChange={elegir} /></label>
+                </div>
+              )}
+              {subiendo && <p className="text-[11px] text-slate-300 mt-1.5">Subiendo factura…</p>}
+              {msg && <p className="text-[11px] text-amber-300 font-bold mt-1.5">{msg}</p>}
+              {!factura && !msg && !subiendo && <p className="text-[10px] text-slate-500 mt-1.5">La foto se reduce para que pese poco. Se guarda hasta 5 años.</p>}
+            </div>
+          );
+        };
+        const EstadoFacturas = ({ archivos, plan, onAbrir }) => {
+          if (!archivos) return null;
+          const usado = archivos.reduce((a, x) => a + x.bytes, 0);
+          const completo = plan === 'completo';
+          const cupo = completo ? CUPO_FACT.completo : CUPO_FACT.prueba;
+          const pct = Math.min(100, Math.round(usado * 100 / cupo));
+          const porCant = !completo && archivos.length >= MAX_FACT_GRATIS;
+          const alto = pct >= 80 || (!completo && archivos.length >= MAX_FACT_GRATIS - 2);
+          const lleno = pct >= 100 || porCant;
+          return (
+            <button onClick={onAbrir} className={'w-full text-left rounded-2xl p-3 border ' + (lleno ? 'bg-red-950/30 border-red-500/40' : alto ? 'bg-amber-950/20 border-amber-500/40' : 'bg-[#112A20] border-emerald-900/40')}>
+              <div className="flex justify-between text-xs"><span className="font-bold text-slate-100">🧾 Facturas guardadas</span><span className="text-slate-300">{archivos.length}{!completo ? ' de ' + MAX_FACT_GRATIS : ''} · {fmtBytes(usado)} de {fmtBytes(cupo)}</span></div>
+              <div className="h-1.5 bg-black/30 rounded-full mt-2 overflow-hidden"><div className={'h-full ' + (lleno ? 'bg-red-400' : alto ? 'bg-amber-300' : 'bg-emerald-400')} style={{ width: Math.max(2, pct) + '%' }} /></div>
+              {lleno ? <p className="text-[11px] text-red-300 font-bold mt-1.5">Almacenamiento lleno. Toca para borrar las más antiguas{!completo ? ' o pásate a MIA completa' : ''}.</p>
+                : alto ? <p className="text-[11px] text-amber-300 font-bold mt-1.5">Se está llenando. Toca para borrar las más antiguas.</p>
+                : <p className="text-[10px] text-slate-500 mt-1.5">Toca para ver y administrar tus facturas.</p>}
+            </button>
+          );
+        };
+        const FacturasVista = ({ token, uid, plan, movimientos, setMovimientos, onVolver, onCambio }) => {
+          const [archivos, setArchivos] = React.useState(null); const [err, setErr] = React.useState(''); const [ver, setVer] = React.useState(null); const [sel, setSel] = React.useState({});
+          const cargar = () => listarFacturas(token, uid).then(setArchivos).catch(() => setErr('No pude cargar tus facturas. Revisa tu conexión.'));
+          React.useEffect(() => { cargar(); }, []);
+          const lim5 = new Date(); lim5.setFullYear(lim5.getFullYear() - ANIOS_FACT);
+          const info = (a) => { const m = movimientos.find(x => x.factura && x.factura.path === a.path); return { m, fecha: (m && m.fecha) || String(a.creado).slice(0, 10) }; };
+          const filas = (archivos || []).map(a => { const i = info(a); return { ...a, m: i.m, fecha: i.fecha, vieja: new Date(i.fecha + 'T00:00:00') < lim5 }; }).sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+          const nSel = Object.keys(sel).filter(k => sel[k]).length;
+          const quitar = async (rows) => {
+            for (const a of rows) {
+              if (await borrarFacturaNube(token, a.path)) setMovimientos(prev => prev.map(m => m.factura && m.factura.path === a.path ? (({ factura, ...resto }) => resto)(m) : m));
+            }
+            setSel({}); await cargar(); if (onCambio) onCambio();
+          };
+          const viejas = filas.filter(f => f.vieja);
+          return (
+            <div>
+              <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Ing/Gas</button>
+              <h3 className="text-lg font-extrabold text-slate-100 mb-1">🧾 Facturas guardadas</h3>
+              <p className="text-[12px] text-slate-400 mb-3">Se guardan hasta {ANIOS_FACT} años. Aquí ves las más antiguas primero para borrar y liberar espacio.</p>
+              {archivos && <EstadoFacturas archivos={archivos} plan={plan} onAbrir={() => {}} />}
+              {plan === 'prueba' && <div className="mt-2 text-[11px] text-slate-300 bg-[#16382D] rounded-2xl p-3 border border-emerald-900/30">Estás en la versión gratuita: hasta {MAX_FACT_GRATIS} facturas y {fmtBytes(CUPO_FACT.prueba)}. Con MIA completa tienes {fmtBytes(CUPO_FACT.completo)}. <a href="https://pay.hotmart.com/I108421704E?checkoutMode=10" target="_blank" rel="noopener noreferrer" className="text-[#D4AF37] underline font-bold">Adquirir MIA</a></div>}
+              {err && <p className="text-amber-300 text-xs my-3">{err}</p>}
+              {viejas.length > 0 && <button onClick={() => { if (window.confirm('¿Borrar ' + viejas.length + ' factura(s) con más de ' + ANIOS_FACT + ' años? No se puede deshacer.')) quitar(viejas); }} className="w-full mt-3 bg-amber-950/30 border border-amber-500/40 text-amber-200 text-xs font-bold rounded-2xl py-2.5">Borrar las {viejas.length} de más de {ANIOS_FACT} años</button>}
+              {archivos && filas.length === 0 && <p className="text-center text-xs text-slate-400 my-8">Aún no has guardado facturas. Adjúntalas al registrar un gasto con 📷 Foto o 📎 Archivo.</p>}
+              <div className="mt-3">
+                {filas.map(f => (
+                  <div key={f.path} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                    <input type="checkbox" checked={!!sel[f.path]} onChange={e => setSel({ ...sel, [f.path]: e.target.checked })} />
+                    <span className="text-xl">{f.tipo === 'pdf' ? '📄' : '🧾'}</span>
+                    <div className="flex-1 min-w-0"><div className="text-[13px] font-bold text-slate-100 truncate">{f.m ? f.m.concepto : 'Sin gasto asociado'}</div><div className="text-[11px] text-slate-400">{f.fecha} · {fmtBytes(f.bytes)}{f.vieja ? ' · más de ' + ANIOS_FACT + ' años' : ''}</div></div>
+                    <button onClick={() => setVer({ path: f.path, bytes: f.bytes, tipo: f.tipo })} className="text-xs font-bold text-emerald-300 px-1">Ver</button>
+                    <button onClick={() => { if (window.confirm('¿Borrar esta factura? El gasto se queda, solo se borra el archivo.')) quitar([f]); }} className="text-slate-500 px-1">🗑️</button>
+                  </div>
+                ))}
+              </div>
+              {nSel > 0 && <button onClick={() => { if (window.confirm('¿Borrar ' + nSel + ' factura(s) seleccionada(s)? Los gastos se quedan, solo se borran los archivos.')) quitar(filas.filter(f => sel[f.path])); }} className="w-full mt-2 bg-red-950/40 border border-red-500/40 text-red-300 text-xs font-bold rounded-2xl py-2.5">Borrar {nSel} seleccionada(s)</button>}
+              {ver && <VisorFactura token={token} factura={ver} onCerrar={() => setVer(null)} />}
+            </div>
+          );
+        };
+
         const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
           const [pestana, setPestana] = React.useState('mios');
           const [items, setItems] = React.useState(null);
@@ -1771,6 +1927,15 @@
           const [mostrarPegar, setMostrarPegar] = useState(false);
           const [textoPegado, setTextoPegado] = useState('');
           const [resumenLectura, setResumenLectura] = useState(null);
+          const [facturaPend, setFacturaPend] = useState(null);
+          const [archivosFact, setArchivosFact] = useState(null);
+          const [verFacturas, setVerFacturas] = useState(false);
+          const [visorFact, setVisorFact] = useState(null);
+          const [editFactura, setEditFactura] = useState(null);
+          const planFact = acceso ? acceso.tipo : 'completo';
+          const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
+          const recargarFacturas = () => { if (tokenFact && uidFact) listarFacturas(tokenFact, uidFact).then(setArchivosFact).catch(() => {}); };
+          useEffect(() => { if (tab === 'movs' && tokenFact) recargarFacturas(); }, [tab, !!tokenFact]);
           const [destinoTercero, setDestinoTercero] = useState('mov'); // mov | cxc | cxp
           const [modoTercero, setModoTercero] = useState(null); // null | 'nuevo' | 'editar'
           const [tcf, setTcf] = useState({ cc: '', nombre: '', telefono: '', correo: '' });
@@ -2161,7 +2326,10 @@
               notificar('Datos incompletos', 'Escribe un concepto y un valor numérico válido.');
               return;
             }
-            setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov }, ...prev]);
+            const conFactura = tipoMovimiento === 'Gasto' && facturaPend;
+            setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov, ...(conFactura ? { factura: facturaPend } : {}) }, ...prev]);
+            if (facturaPend && !conFactura) borrarFacturaNube(tokenFact, facturaPend.path);
+            setFacturaPend(null); setTimeout(recargarFacturas, 400);
             setConcepto('');
             setValorDisplay('');
             setResumenLectura(null);
@@ -2176,6 +2344,7 @@
             setEditTipo(m.tipo);
             setEditCuentaId(m.cuentaId);
             setEditCategoria(m.categoria);
+            setEditFactura(m.factura || null);
             setModalEditarMovimiento(true);
           };
 
@@ -2186,9 +2355,12 @@
               notificar('Datos inválidos', 'Ingresa un concepto y un valor válido.');
               return;
             }
-            setMovimientos(prev => prev.map(m => m.id === movimientoAEditar.id ? {
-              ...m, concepto: editConcepto.trim(), valor: num, fecha: editFecha || fechaHoy(), tipo: editTipo, cuentaId: editCuentaId, categoria: editCategoria
-            } : m));
+            const orig = movimientoAEditar.factura;
+            if (orig && (!editFactura || editFactura.path !== orig.path)) borrarFacturaNube(tokenFact, orig.path);
+            setMovimientos(prev => prev.map(m => { if (m.id !== movimientoAEditar.id) return m; const { factura: _f, ...resto } = m; return {
+              ...resto, concepto: editConcepto.trim(), valor: num, fecha: editFecha || fechaHoy(), tipo: editTipo, cuentaId: editCuentaId, categoria: editCategoria, ...(editFactura ? { factura: editFactura } : {})
+            }; }));
+            setTimeout(recargarFacturas, 400);
             setModalEditarMovimiento(false);
             setMovimientoAEditar(null);
             notificar('Movimiento Actualizado', 'Los cambios se guardaron correctamente.');
@@ -2196,6 +2368,8 @@
 
           const eliminarMovimiento = (id) => {
             if (window.confirm('¿Estás seguro de eliminar este movimiento?')) {
+              const mm = movimientos.find(x => x.id === id);
+              if (mm && mm.factura) { borrarFacturaNube(tokenFact, mm.factura.path).then(() => setTimeout(recargarFacturas, 300)); }
               setMovimientos(prev => prev.filter(m => m.id !== id));
               notificar('Eliminado', 'El movimiento ha sido borrado.');
             }
@@ -2622,6 +2796,7 @@
                             </div>
                             <div className="flex items-center gap-2">
                               <span className={`text-sm font-extrabold ${esIngreso ? 'text-emerald-400' : 'text-red-400'}`}>{esIngreso ? '+ ' : '- '}{formatoCOP(m.valor, simboloMoneda)}</span>
+                              {m.factura && <button onClick={() => setVisorFact(m.factura)} aria-label="Ver factura" className="p-1.5 bg-[#112A20] text-[#D4AF37] rounded-xl text-xs font-bold border border-emerald-900/40">🧾</button>}
                               <button onClick={() => abrirModalEditarMovimiento(m)} className="p-1.5 bg-[#112A20] text-emerald-400 rounded-xl text-xs font-bold border border-emerald-900/40">✏️</button>
                               <button onClick={() => eliminarMovimiento(m.id)} className="p-1.5 bg-red-950/40 text-red-400 rounded-xl text-xs font-bold border border-red-950/50">🗑️</button>
                             </div>
@@ -2632,9 +2807,14 @@
                   </div>
                 )}
 
-                {tab === 'movs' && (
+                {visorFact && <VisorFactura token={tokenFact} factura={visorFact} onCerrar={() => setVisorFact(null)} />}
+                {tab === 'movs' && verFacturas && (
+                  <FacturasVista token={tokenFact} uid={uidFact} plan={planFact} movimientos={movimientos} setMovimientos={setMovimientos} onVolver={() => { setVerFacturas(false); recargarFacturas(); }} onCambio={recargarFacturas} />
+                )}
+                {tab === 'movs' && !verFacturas && (
                   <div>
                     <h3 className="text-base font-bold text-slate-100 mb-3">{t.registrarMov}</h3>
+                    {archivosFact && (archivosFact.length > 0 || planFact === 'prueba') && <div className="mb-3"><EstadoFacturas archivos={archivosFact} plan={planFact} onAbrir={() => setVerFacturas(true)} /></div>}
                     <div className="bg-[#16382D] rounded-3xl p-4 shadow-xl border border-emerald-900/30 space-y-3.5">
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.fecha}</label>
@@ -2707,6 +2887,9 @@
                       )}
 
                       <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
+                      {tipoMovimiento === 'Gasto' && categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && (
+                        <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={facturaPend} setFactura={setFacturaPend} archivos={archivosFact || []} onSubida={recargarFacturas} />
+                      )}
                       <button onClick={guardarMovimiento} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg mt-2 transition">{t.guardarMovBtn}</button>
                     </div>
                   </div>
@@ -2982,8 +3165,9 @@
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Editar Movimiento</h3>
                     <input type="text" value={editConcepto} onChange={(e) => setEditConcepto(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     <input type="text" value={editValorDisplay} onChange={(e) => setEditValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold outline-none" />
+                    {editTipo === 'Gasto' && <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={editFactura} setFactura={setEditFactura} archivos={archivosFact || []} diferir={true} onSubida={() => {}} />}
                     <div className="flex gap-2">
-                      <button onClick={() => setModalEditarMovimiento(false)} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
+                      <button onClick={() => { if (editFactura && (!movimientoAEditar || !movimientoAEditar.factura || movimientoAEditar.factura.path !== editFactura.path)) borrarFacturaNube(tokenFact, editFactura.path); setModalEditarMovimiento(false); }} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
                       <button onClick={guardarEdicionMovimiento} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Guardar</button>
                     </div>
                   </div>
