@@ -538,6 +538,181 @@
           return <div ref={ref}></div>;
         };
 
+        // ===== Indicadores financieros (Multimedia): personales y de mercado =====
+        const fmtNum = (v, dec) => new Intl.NumberFormat('es-CO', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 }).format(v);
+        const fmtFechaIso = (f) => { if (!f) return ''; const [y, m, d] = String(f).slice(0, 10).split('-'); return d + '/' + m + '/' + y; };
+        const NIVEL = {
+          verde: { txt: 'text-emerald-400', borde: 'border-emerald-500/40', punto: '🟢', etq: 'Bien' },
+          amarillo: { txt: 'text-amber-300', borde: 'border-amber-400/40', punto: '🟡', etq: 'Atención' },
+          rojo: { txt: 'text-red-400', borde: 'border-red-500/40', punto: '🔴', etq: 'Alerta' },
+          gris: { txt: 'text-slate-400', borde: 'border-slate-500/30', punto: '⚪', etq: 'Sin datos' }
+        };
+
+        const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
+          const [pestana, setPestana] = React.useState('mios');
+          const [items, setItems] = React.useState(null);
+          const [vivos, setVivos] = React.useState({});
+          const [error, setError] = React.useState(false);
+
+          React.useEffect(() => {
+            let activo = true;
+            const conTiempo = (url) => { const c = new AbortController(); setTimeout(() => c.abort(), 7000); return fetch(url, { signal: c.signal }).then((r) => { if (!r.ok) throw new Error('x'); return r.json(); }); };
+            fetch(`${SUPABASE_URL}/rest/v1/mia_indicadores?select=*&order=orden`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` } })
+              .then((r) => { if (!r.ok) throw new Error('x'); return r.json(); })
+              .then((j) => { if (activo) setItems(j); })
+              .catch(() => { if (activo) setError(true); });
+            // Datos en vivo (si la fuente responde); si no, se queda el último dato guardado
+            conTiempo('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=1').then((j) => {
+              const v = Number(j && j[0] && j[0].valor);
+              if (activo && v > 1500 && v < 8000) setVivos((p) => ({ ...p, trm: { valor: v, fecha: String(j[0].vigenciadesde || '').slice(0, 10) } }));
+            }).catch(() => {});
+            conTiempo('https://open.er-api.com/v6/latest/USD').then((j) => {
+              const cop = j && j.rates && j.rates.COP, eur = j && j.rates && j.rates.EUR;
+              if (activo && cop > 1500 && cop < 8000 && eur > 0.3 && eur < 2) setVivos((p) => ({ ...p, euro: { valor: cop / eur, fecha: new Date().toISOString().slice(0, 10) } }));
+            }).catch(() => {});
+            return () => { activo = false; };
+          }, [token]);
+
+          // ---- Mis indicadores (se calculan con los datos de la persona) ----
+          const hoy = new Date();
+          const mesActual = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+          const movs = (movimientos || []).map((m) => ({ tipo: m.tipo, valor: Number(m.valor) || 0, mes: String(m.fecha || '').slice(0, 7), cat: m.categoria || 'Otros' }));
+          const sum = (arr) => arr.reduce((a, m) => a + m.valor, 0);
+          const delMes = movs.filter((m) => m.mes === mesActual);
+          const ingMes = sum(delMes.filter((m) => m.tipo === 'Ingreso'));
+          const gasMes = sum(delMes.filter((m) => m.tipo === 'Gasto'));
+          const porMesGasto = {};
+          movs.filter((m) => m.tipo === 'Gasto' && m.mes).forEach((m) => { porMesGasto[m.mes] = (porMesGasto[m.mes] || 0) + m.valor; });
+          const mesesConGasto = Object.keys(porMesGasto).sort().reverse().slice(0, 3);
+          const gastoProm = mesesConGasto.length ? mesesConGasto.reduce((a, k) => a + porMesGasto[k], 0) / mesesConGasto.length : 0;
+          const tasaAhorro = ingMes > 0 ? ((ingMes - gasMes) / ingMes) * 100 : null;
+          const activos = Math.max(patrimonio, 0) + cxc;
+          const endeud = activos > 0 ? (cxp / activos) * 100 : (cxp > 0 ? 100 : 0);
+          const mesesResp = patrimonio > 0 && gastoProm > 0 ? patrimonio / gastoProm : null;
+          const porCat = {};
+          delMes.filter((m) => m.tipo === 'Gasto').forEach((m) => { porCat[m.cat] = (porCat[m.cat] || 0) + m.valor; });
+          const topCat = Object.keys(porCat).map((k) => ({ cat: k, v: porCat[k] })).sort((a, b) => b.v - a.v).slice(0, 5);
+
+          const nAhorro = tasaAhorro === null ? 'gris' : tasaAhorro >= 20 ? 'verde' : tasaAhorro >= 10 ? 'amarillo' : 'rojo';
+          const nEndeud = (cxp === 0) ? 'verde' : endeud <= 30 ? 'verde' : endeud <= 50 ? 'amarillo' : 'rojo';
+          const nResp = mesesResp === null ? 'gris' : mesesResp >= 3 ? 'verde' : mesesResp >= 1 ? 'amarillo' : 'rojo';
+          const puntos = { verde: 2, amarillo: 1, rojo: 0 };
+          const lista = [nAhorro, nEndeud, nResp].filter((n) => n !== 'gris');
+          const prom = lista.length ? lista.reduce((a, n) => a + puntos[n], 0) / lista.length : null;
+          const nGeneral = prom === null ? 'gris' : prom >= 1.5 ? 'verde' : prom >= 0.8 ? 'amarillo' : 'rojo';
+          const mensajeGeneral = { verde: '¡Vas muy bien con tu plata!', amarillo: 'Vas bien, pero hay cosas por mejorar.', rojo: 'Ojo: tu situación necesita ajustes.', gris: 'Registra tus ingresos y gastos para calcular tu semáforo.' }[nGeneral];
+          const consejos = [];
+          if (nAhorro === 'rojo' || nAhorro === 'amarillo') consejos.push('Intenta ahorrar al menos el 20% de lo que ingresa cada mes: sepáralo apenas lo recibas.');
+          if (nEndeud === 'rojo' || nEndeud === 'amarillo') consejos.push('Reduce tus deudas: paga primero la que tenga el interés más alto.');
+          if (nResp === 'rojo' || nResp === 'amarillo') consejos.push('Arma un fondo de emergencia que cubra de 3 a 6 meses de tus gastos.');
+          if (cxc > cxp * 1.5 && cxc > 0) consejos.push('Tienes bastante plata por cobrar: gestiona los cobros para que llegue a tu bolsillo.');
+
+          const Tarjeta = ({ titulo, valor, detalle, nivel }) => (
+            <div className={'bg-[#16382D] rounded-2xl p-3.5 border ' + NIVEL[nivel].borde}>
+              <div className="flex justify-between items-start">
+                <p className="text-xs font-semibold text-slate-300">{titulo}</p>
+                <span className="text-xs">{NIVEL[nivel].punto}</span>
+              </div>
+              <p className={'text-xl font-extrabold mt-1 ' + NIVEL[nivel].txt}>{valor}</p>
+              <p className="text-[11px] text-slate-400 mt-1 leading-snug">{detalle}</p>
+            </div>
+          );
+
+          // ---- Mercado ----
+          const GRUPOS = [['divisas', '💱 Divisas'], ['petroleo', '🛢️ Petróleo'], ['tasas', '🏦 Tasas'], ['economia', '📈 Economía']];
+          const formatoValor = (it, v) => {
+            if (v === null || v === undefined) return '—';
+            if (it.unidad === 'COP') return '$ ' + fmtNum(v, v < 10000 ? 2 : 0);
+            if (it.unidad === 'USD') return 'US$ ' + fmtNum(v, 2);
+            return fmtNum(v, 2) + ' %';
+          };
+
+          return (
+            <div>
+              <div className="flex justify-between items-center mb-3">
+                <h3 className="text-lg font-extrabold text-slate-100">📊 Indicadores financieros</h3>
+                <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline">‹ Multimedia</button>
+              </div>
+              <div className="flex gap-2 mb-4">
+                <button onClick={() => setPestana('mios')} className={'flex-1 py-2.5 rounded-2xl text-sm font-bold ' + (pestana === 'mios' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#112A20] text-slate-300 border border-emerald-900/40')}>Mis indicadores</button>
+                <button onClick={() => setPestana('mercado')} className={'flex-1 py-2.5 rounded-2xl text-sm font-bold ' + (pestana === 'mercado' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#112A20] text-slate-300 border border-emerald-900/40')}>Mercado</button>
+              </div>
+
+              {pestana === 'mios' && (
+                <div className="space-y-3">
+                  <div className={'rounded-3xl p-4 border bg-[#16382D] text-center ' + NIVEL[nGeneral].borde}>
+                    <p className="text-3xl">{NIVEL[nGeneral].punto}</p>
+                    <p className={'text-base font-extrabold mt-1 ' + NIVEL[nGeneral].txt}>{mensajeGeneral}</p>
+                    <p className="text-[11px] text-slate-400 mt-1">Semáforo de tu salud financiera</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Tarjeta titulo="Ingresos del mes" valor={formatoCOP(ingMes, simbolo)} detalle="Lo que entró este mes" nivel="gris" />
+                    <Tarjeta titulo="Gastos del mes" valor={formatoCOP(gasMes, simbolo)} detalle="Lo que salió este mes" nivel="gris" />
+                    <Tarjeta titulo="Tasa de ahorro" valor={tasaAhorro === null ? '—' : fmtNum(tasaAhorro, 1) + ' %'} detalle={tasaAhorro === null ? 'Registra ingresos este mes' : 'Meta recomendada: 20% o más'} nivel={nAhorro} />
+                    <Tarjeta titulo="Endeudamiento" valor={fmtNum(endeud, 1) + ' %'} detalle={cxp === 0 ? 'No tienes deudas por pagar' : 'Lo que debes frente a lo que tienes. Ideal: menos de 30%'} nivel={nEndeud} />
+                    <Tarjeta titulo="Meses de respaldo" valor={mesesResp === null ? '—' : fmtNum(mesesResp, 1)} detalle={mesesResp === null ? 'Faltan gastos registrados' : 'Cuántos meses cubres con lo que tienes. Ideal: 3 a 6'} nivel={nResp} />
+                    <Tarjeta titulo="Patrimonio" valor={formatoCOP(patrimonio, simbolo)} detalle="Saldo total de tus cuentas" nivel="gris" />
+                    <Tarjeta titulo="Por cobrar (CxC)" valor={formatoCOP(cxc, simbolo)} detalle="Lo que te deben" nivel="gris" />
+                    <Tarjeta titulo="Por pagar (CxP)" valor={formatoCOP(cxp, simbolo)} detalle="Lo que debes" nivel="gris" />
+                  </div>
+                  <div className="bg-[#16382D] rounded-2xl p-4 border border-emerald-900/30">
+                    <p className="text-xs font-bold text-slate-200 mb-2">En qué se va tu plata este mes</p>
+                    {topCat.length === 0 ? <p className="text-xs text-slate-400 italic">Aún no hay gastos este mes.</p> : topCat.map((c) => (
+                      <div key={c.cat} className="mb-2">
+                        <div className="flex justify-between text-[11px] text-slate-300"><span>{c.cat}</span><span>{fmtNum(gasMes > 0 ? (c.v / gasMes) * 100 : 0, 0)} % · {formatoCOP(c.v, simbolo)}</span></div>
+                        <div className="h-1.5 bg-[#0D211A] rounded-full overflow-hidden mt-1"><div className="h-full bg-[#D4AF37]" style={{ width: (gasMes > 0 ? (c.v / gasMes) * 100 : 0) + '%' }}></div></div>
+                      </div>
+                    ))}
+                  </div>
+                  {consejos.length > 0 && (
+                    <div className="bg-[#16382D] rounded-2xl p-4 border border-[#D4AF37]/30">
+                      <p className="text-xs font-bold text-[#D4AF37] mb-2">💡 Consejos para ti</p>
+                      {consejos.map((c, i) => <p key={i} className="text-xs text-slate-200 mb-1.5 leading-snug">• {c}</p>)}
+                    </div>
+                  )}
+                  <p className="text-[10px] text-slate-500 text-center">Cálculos informativos con los datos que registras en MIA. No son asesoría financiera.</p>
+                </div>
+              )}
+
+              {pestana === 'mercado' && (
+                <div className="space-y-4">
+                  {items === null && !error && <p className="text-center text-xs text-slate-400 py-6">Cargando indicadores…</p>}
+                  {error && <p className="text-center text-xs text-red-300 py-6">No se pudieron cargar los indicadores. Revisa tu conexión e inténtalo de nuevo.</p>}
+                  {items && GRUPOS.map(([g, titulo]) => {
+                    const del = items.filter((it) => it.grupo === g);
+                    if (!del.length) return null;
+                    return (
+                      <div key={g}>
+                        <p className="text-sm font-bold text-slate-100 mb-2">{titulo}</p>
+                        <div className="space-y-2">
+                          {del.map((it) => {
+                            const v = vivos[it.clave];
+                            const valor = v ? v.valor : (it.valor === null ? null : Number(it.valor));
+                            const fecha = v ? v.fecha : it.fecha;
+                            return (
+                              <div key={it.clave} className="bg-[#16382D] rounded-2xl p-3.5 border border-emerald-900/30">
+                                <div className="flex justify-between items-center gap-2">
+                                  <p className="text-xs font-semibold text-slate-200 flex-1">{it.nombre}</p>
+                                  <p className="text-base font-extrabold text-[#F0D98A] whitespace-nowrap">{formatoValor(it, valor)}</p>
+                                </div>
+                                <p className="text-[10px] text-slate-400 mt-1">
+                                  {v ? '🟢 En vivo · ' : ''}{valor === null ? (it.nota || 'Sin dato') + ' · ' : (fecha ? 'Dato del ' + fmtFechaIso(fecha) + ' · ' : '')}
+                                  {it.url ? <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-emerald-400 underline">{it.fuente}</a> : it.fuente}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {items && <p className="text-[10px] text-slate-500 text-center">Datos informativos, pueden tener retraso. Verifica en la fuente oficial antes de tomar decisiones.</p>}
+                </div>
+              )}
+            </div>
+          );
+        };
+
         const LogoHeaderMIA = ({ logoCustom, foto, onFoto }) => (
           <div className="flex items-center">
             <button onClick={onFoto} aria-label="Mi foto" className="relative mr-2 shrink-0">
@@ -575,6 +750,7 @@
           const [fotoUsuario, setFotoUsuario] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
           const [juegoActual, setJuegoActual] = useState(null);
+          const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores'
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
@@ -1774,11 +1950,33 @@
 
                 {tab === 'multi' && (
                   <div>
-                    {!juegoActual ? (
+                    {!multiSub && (
                       <div>
                         <div className="flex justify-between items-center mb-1">
-                          <h3 className="text-lg font-extrabold text-slate-100">🎮 Multimedia</h3>
+                          <h3 className="text-lg font-extrabold text-slate-100">🎬 Multimedia</h3>
                           <button onClick={() => setTab('inicio')} className="text-xs text-emerald-400 font-bold hover:underline">‹ Inicio</button>
+                        </div>
+                        <p className="text-[13px] text-emerald-300 mb-4">Aprende, juega y mira cómo va la economía.</p>
+                        <button onClick={() => setMultiSub('indicadores')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <span className="text-3xl">📊</span>
+                          <span className="flex-1"><span className="block text-base font-bold text-slate-100">Indicadores financieros</span><span className="block text-xs text-slate-400">Tu semáforo financiero, dólar, euro, petróleo, UVR, DTF, usura y más</span></span>
+                          <span className="text-[#D4AF37] font-bold">›</span>
+                        </button>
+                        <button onClick={() => setMultiSub('juegos')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <span className="text-3xl">🎮</span>
+                          <span className="flex-1"><span className="block text-base font-bold text-slate-100">Juegos</span><span className="block text-xs text-slate-400">6 juegos para relajarte y aprender de tu plata</span></span>
+                          <span className="text-[#D4AF37] font-bold">›</span>
+                        </button>
+                      </div>
+                    )}
+                    {multiSub === 'indicadores' && (
+                      <IndicadoresVista token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
+                    )}
+                    {multiSub === 'juegos' && (!juegoActual ? (
+                      <div>
+                        <div className="flex justify-between items-center mb-1">
+                          <h3 className="text-lg font-extrabold text-slate-100">🎮 Juegos</h3>
+                          <button onClick={() => setMultiSub(null)} className="text-xs text-emerald-400 font-bold hover:underline">‹ Multimedia</button>
                         </div>
                         <p className="text-[13px] text-emerald-300 mb-4">Juegos para relajarte y aprender de tu plata.</p>
                         {(window.MIA_JUEGOS ? window.MIA_JUEGOS.lista : []).map((j) => (
@@ -1792,7 +1990,7 @@
                       </div>
                     ) : (
                       <JuegoMontado key={juegoActual} id={juegoActual} onSalir={() => setJuegoActual(null)} />
-                    )}
+                    ))}
                   </div>
                 )}
 
@@ -2052,7 +2250,7 @@
                 <button onClick={() => setTab('movs')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">💸</span><span className={`text-[10px] ${tab === 'movs' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Ing/Gas</span></button>
                 <button onClick={() => setTab('cuentas')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">🏦</span><span className={`text-[10px] ${tab === 'cuentas' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Cuentas</span></button>
                 <button onClick={() => setTab('deudas')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">📑</span><span className={`text-[10px] ${tab === 'deudas' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>CxC / CxP</span></button>
-                <button onClick={() => { setJuegoActual(null); setTab('multi'); }} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">🎮</span><span className={`text-[10px] ${tab === 'multi' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Multimedia</span></button>
+                <button onClick={() => { setJuegoActual(null); setMultiSub(null); setTab('multi'); }} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">🎮</span><span className={`text-[10px] ${tab === 'multi' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Multimedia</span></button>
                 {esSuperAdmin && (<button onClick={() => setTab('admin')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">⚙️</span><span className={`text-[10px] ${tab === 'admin' ? 'text-amber-400 font-black' : 'text-slate-400'}`}>Admin</span></button>)}
               </div>
             </div>
