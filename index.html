@@ -414,6 +414,7 @@
                   cuentasPorPagar: rawData?.cuentasPorPagar || rawData?.cuentas_por_pagar || [],
                   terceros: rawData?.terceros || [],
                   vehiculos: rawData?.vehiculos || [],
+                  cajaFuerte: rawData?.cajaFuerte || null,
                   nombre: rawData?.nombre || '',
                   nombreOmitido: !!rawData?.nombreOmitido,
                   foto: rawData?.foto || '',
@@ -1028,6 +1029,245 @@
           );
         };
 
+        // ===== Caja Fuerte (Multimedia): claves cifradas en el celular con una clave maestra =====
+        // Todo se cifra aquí (AES-GCM, clave derivada con PBKDF2). A la nube solo viaja texto cifrado.
+        const b64e = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); };
+        const b64d = (s) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+        const derivarCaja = async (clave, salt, iter) => {
+          const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(clave), 'PBKDF2', false, ['deriveKey']);
+          return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+        };
+        const cifrarCaja = async (key, obj) => {
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+          return { iv: b64e(iv), ct: b64e(ct) };
+        };
+        const descifrarCaja = async (key, o) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(o.iv) }, key, b64d(o.ct))));
+        const CATS_CAJA = [['Correo', '📧'], ['Banco', '🏦'], ['Redes sociales', '📱'], ['Trabajo', '💼'], ['Compras', '🛒'], ['Otro', '🔑']];
+        const generarClaveSegura = () => {
+          const set = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?';
+          const r = crypto.getRandomValues(new Uint32Array(16)); let s = '';
+          for (let i = 0; i < r.length; i++) s += set[r[i] % set.length];
+          return s;
+        };
+        const fuerzaClave = (c) => {
+          const clases = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(c)).length;
+          if (c.length >= 12 && clases >= 3) return { n: 'Fuerte', c: 'text-emerald-400' };
+          if (c.length >= 8 && clases >= 2) return { n: 'Media', c: 'text-amber-300' };
+          return { n: 'Débil', c: 'text-red-400' };
+        };
+        const CajaFuerteVista = ({ caja, setCaja, onVolver }) => {
+          const [clave, setClave] = React.useState('');
+          const [clave2, setClave2] = React.useState('');
+          const [acepto, setAcepto] = React.useState(false);
+          const [key, setKey] = React.useState(null);
+          const [items, setItems] = React.useState([]);
+          const [msg, setMsg] = React.useState('');
+          const [busy, setBusy] = React.useState(false);
+          const [fallos, setFallos] = React.useState(0);
+          const [bloqHasta, setBloqHasta] = React.useState(0);
+          const [ahora, setAhora] = React.useState(Date.now());
+          const [filtro, setFiltro] = React.useState('Todas');
+          const [q, setQ] = React.useState('');
+          const [edit, setEdit] = React.useState(null);
+          const [ver, setVer] = React.useState({});
+          const [cambiando, setCambiando] = React.useState(false);
+          const timer = React.useRef(null);
+          const cls = 'w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20';
+          const lbl = 'block text-[11px] font-bold text-slate-400 mb-1 mt-2';
+          const bloquear = () => { setKey(null); setItems([]); setVer({}); setEdit(null); setClave(''); setClave2(''); setCambiando(false); setMsg(''); };
+
+          React.useEffect(() => {
+            if (!key) return;
+            const reset = () => { clearTimeout(timer.current); timer.current = setTimeout(bloquear, 120000); };
+            const vis = () => { if (document.hidden) bloquear(); };
+            reset();
+            document.addEventListener('visibilitychange', vis); window.addEventListener('pointerdown', reset); window.addEventListener('keydown', reset);
+            return () => { clearTimeout(timer.current); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pointerdown', reset); window.removeEventListener('keydown', reset); };
+          }, [key]);
+          React.useEffect(() => {
+            if (bloqHasta <= Date.now()) return;
+            const t = setInterval(() => setAhora(Date.now()), 500);
+            return () => clearInterval(t);
+          }, [bloqHasta]);
+          const espera = Math.max(0, Math.ceil((bloqHasta - ahora) / 1000));
+
+          const validarNueva = () => {
+            if (clave.length < 8) { setMsg('Usa al menos 8 caracteres.'); return false; }
+            if (clave !== clave2) { setMsg('Las dos claves no coinciden.'); return false; }
+            return true;
+          };
+          const crear = async () => {
+            if (!validarNueva()) return;
+            if (!acepto) { setMsg('Marca la casilla para continuar.'); return; }
+            setBusy(true);
+            try {
+              const salt = crypto.getRandomValues(new Uint8Array(16)); const iter = 250000;
+              const k = await derivarCaja(clave, salt, iter);
+              setCaja({ v: 1, salt: b64e(salt), iter, datos: await cifrarCaja(k, []) });
+              setKey(k); setItems([]); setClave(''); setClave2(''); setMsg('');
+            } catch (e) { setMsg('Este navegador no permite crear la Caja Fuerte. Prueba abrir MIA desde Chrome o Safari.'); }
+            setBusy(false);
+          };
+          const abrir = async () => {
+            if (espera > 0 || !clave) return;
+            setBusy(true);
+            try {
+              const k = await derivarCaja(clave, b64d(caja.salt), caja.iter);
+              const arr = await descifrarCaja(k, caja.datos);
+              setKey(k); setItems(arr); setFallos(0); setClave(''); setMsg('');
+            } catch (e) {
+              const f = fallos + 1; setFallos(f); setMsg('Clave incorrecta.');
+              if (f >= 3) { setBloqHasta(Date.now() + 30000); setAhora(Date.now()); setFallos(0); setMsg('Clave incorrecta. Espera un momento para intentar de nuevo.'); }
+            }
+            setBusy(false);
+          };
+          const guardarItems = async (nuevos) => {
+            const datos = await cifrarCaja(key, nuevos);
+            setItems(nuevos); setCaja({ ...caja, datos });
+          };
+          const guardarItem = async () => {
+            if (!edit.nombre.trim()) { setMsg('Escribe el nombre del sitio o servicio.'); return; }
+            if (!edit.usuario.trim() && !edit.clave) { setMsg('Escribe el usuario o la clave.'); return; }
+            const it = { ...edit, nombre: edit.nombre.trim(), usuario: edit.usuario.trim(), url: edit.url.trim(), nota: edit.nota.trim() };
+            const nuevos = it.id ? items.map(x => x.id === it.id ? it : x) : [{ ...it, id: Date.now() }, ...items];
+            await guardarItems(nuevos); setEdit(null); setMsg('');
+          };
+          const borrarItem = async (it) => { if (window.confirm('¿Borrar "' + it.nombre + '" de la Caja Fuerte? No se puede deshacer.')) await guardarItems(items.filter(x => x.id !== it.id)); };
+          const cambiarClave = async () => {
+            if (!validarNueva()) return;
+            setBusy(true);
+            try {
+              const salt = crypto.getRandomValues(new Uint8Array(16)); const iter = 250000;
+              const k = await derivarCaja(clave, salt, iter);
+              setCaja({ v: 1, salt: b64e(salt), iter, datos: await cifrarCaja(k, items) });
+              setKey(k); setClave(''); setClave2(''); setCambiando(false); setMsg('Listo: tu clave nueva ya funciona.');
+            } catch (e) { setMsg('No pude cambiar la clave.'); }
+            setBusy(false);
+          };
+          const olvide = () => {
+            if (window.confirm('Si olvidaste la clave, las claves guardadas NO se pueden recuperar: ni tú ni MIA pueden abrirlas. ¿Borrar la Caja Fuerte completa para empezar de nuevo?')) { setCaja(null); bloquear(); }
+          };
+          const copiar = (txt, etq) => {
+            try {
+              navigator.clipboard.writeText(txt).then(() => setMsg(etq + ' copiado. Se borra del portapapeles en 30 s.')).catch(() => setMsg('No pude copiar. Usa “Ver”.'));
+              setTimeout(() => { try { navigator.clipboard.writeText(' '); } catch (e) {} }, 30000);
+            } catch (e) { setMsg('No pude copiar. Usa “Ver”.'); }
+          };
+          const verUno = (id) => {
+            setVer(v => ({ ...v, [id]: !v[id] }));
+            if (!ver[id]) setTimeout(() => setVer(v => ({ ...v, [id]: false })), 15000);
+          };
+          const icono = (c) => (CATS_CAJA.find(x => x[0] === c) || CATS_CAJA[5])[1];
+          const Cabecera = ({ derecha }) => (
+            <div className="flex justify-between items-center mb-3">
+              <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline">‹ Multimedia</button>
+              {derecha}
+            </div>
+          );
+          const Aviso = () => msg ? <p className="text-[12px] text-amber-300 font-bold my-2">{msg}</p> : null;
+
+          if (!caja) return (
+            <div>
+              <Cabecera />
+              <div className="bg-[#16382D] rounded-3xl p-5 border border-emerald-900/30">
+                <div className="text-center"><div className="text-5xl mb-2">🔐</div><h3 className="text-lg font-extrabold text-slate-100">Crea tu Caja Fuerte</h3>
+                  <p className="text-[13px] text-slate-400 mt-1">Guarda las claves de tus correos, bancos y más. Todo se cifra en tu celular con una clave que solo tú conoces.</p></div>
+                <label className={lbl}>Clave de la Caja Fuerte</label>
+                <input type="password" autoComplete="new-password" className={cls} placeholder="Mínimo 8 caracteres" value={clave} onChange={e => setClave(e.target.value)} />
+                {clave && <p className={'text-[11px] font-bold mt-1 ' + fuerzaClave(clave).c}>Seguridad: {fuerzaClave(clave).n}</p>}
+                <label className={lbl}>Repite la clave</label>
+                <input type="password" autoComplete="new-password" className={cls} value={clave2} onChange={e => setClave2(e.target.value)} />
+                <label className="flex items-start gap-2 mt-3 text-[12px] text-slate-200"><input type="checkbox" className="mt-0.5" checked={acepto} onChange={e => setAcepto(e.target.checked)} /> Entiendo que si olvido esta clave, nadie (ni MIA) puede recuperar lo que guarde aquí.</label>
+                <Aviso />
+                <button disabled={busy} onClick={crear} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3 disabled:opacity-60">{busy ? 'Creando…' : 'Crear Caja Fuerte'}</button>
+                <p className="text-[11px] text-slate-500 mt-3">Consejo: no guardes aquí PIN de tarjetas, CVV ni claves dinámicas. Usa una clave distinta a la de tu correo.</p>
+              </div>
+            </div>
+          );
+
+          if (!key) return (
+            <div>
+              <Cabecera />
+              <div className="bg-[#16382D] rounded-3xl p-5 border border-emerald-900/30 text-center">
+                <div className="text-5xl mb-2">🔒</div><h3 className="text-lg font-extrabold text-slate-100">Caja Fuerte</h3>
+                <p className="text-[13px] text-slate-400 mt-1 mb-3">Escribe tu clave para abrirla.</p>
+                <input type="password" autoComplete="current-password" className={cls + ' text-center'} placeholder="Clave de la Caja Fuerte" value={clave} onChange={e => setClave(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') abrir(); }} />
+                <Aviso />
+                {espera > 0 && <p className="text-[12px] text-red-300 font-bold">Intenta de nuevo en {espera} s</p>}
+                <button disabled={busy || espera > 0} onClick={abrir} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3 disabled:opacity-60">{busy ? 'Abriendo…' : 'Abrir'}</button>
+                <button onClick={olvide} className="mt-3 text-xs text-slate-400 underline">Olvidé mi clave</button>
+              </div>
+            </div>
+          );
+
+          if (edit) return (
+            <div>
+              <button onClick={() => { setEdit(null); setMsg(''); }} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Volver</button>
+              <h3 className="text-lg font-extrabold text-slate-100 mb-2">{edit.id ? 'Editar' : 'Nueva clave'}</h3>
+              <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30">
+                <label className={lbl}>Tipo</label>
+                <select className={cls} value={edit.cat} onChange={e => setEdit({ ...edit, cat: e.target.value })}>{CATS_CAJA.map(c => <option key={c[0]}>{c[0]}</option>)}</select>
+                <label className={lbl}>Sitio o servicio</label><input className={cls} placeholder="Gmail, Bancolombia…" value={edit.nombre} onChange={e => setEdit({ ...edit, nombre: e.target.value })} />
+                <label className={lbl}>Usuario o correo</label><input className={cls} autoComplete="off" value={edit.usuario} onChange={e => setEdit({ ...edit, usuario: e.target.value })} />
+                <label className={lbl}>Clave</label>
+                <div className="flex gap-2">
+                  <input type={edit.mostrar ? 'text' : 'password'} autoComplete="off" className={cls} value={edit.clave} onChange={e => setEdit({ ...edit, clave: e.target.value })} />
+                  <button onClick={() => setEdit({ ...edit, mostrar: !edit.mostrar })} className="px-3 bg-[#112A20] rounded-2xl border border-emerald-900/40">{edit.mostrar ? '🙈' : '👁'}</button>
+                </div>
+                <button onClick={() => setEdit({ ...edit, clave: generarClaveSegura(), mostrar: true })} className="mt-2 text-xs text-emerald-300 font-bold">🎲 Generar una clave segura</button>
+                {edit.clave && <p className={'text-[11px] font-bold mt-1 ' + fuerzaClave(edit.clave).c}>Seguridad: {fuerzaClave(edit.clave).n}</p>}
+                <label className={lbl}>Dirección web (opcional)</label><input className={cls} placeholder="https://" value={edit.url} onChange={e => setEdit({ ...edit, url: e.target.value })} />
+                <label className={lbl}>Nota (opcional)</label><textarea className={cls + ' h-16'} value={edit.nota} onChange={e => setEdit({ ...edit, nota: e.target.value })} />
+                <Aviso />
+                <button onClick={guardarItem} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3">Guardar</button>
+              </div>
+            </div>
+          );
+
+          const lista = items.filter(i => (filtro === 'Todas' || i.cat === filtro) && (!q.trim() || (i.nombre + ' ' + i.usuario).toLowerCase().indexOf(q.trim().toLowerCase()) >= 0));
+          return (
+            <div>
+              <Cabecera derecha={<button onClick={bloquear} className="text-xs text-[#D4AF37] font-bold">🔒 Bloquear</button>} />
+              <div className="flex gap-2 mb-2">
+                <input className={cls} placeholder="Buscar…" value={q} onChange={e => setQ(e.target.value)} />
+                <button onClick={() => { setMsg(''); setEdit({ cat: 'Correo', nombre: '', usuario: '', clave: '', url: '', nota: '' }); }} className="shrink-0 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl px-4 text-sm">+ Nueva</button>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-2 mb-1">
+                {['Todas'].concat(CATS_CAJA.map(c => c[0])).map(c => <button key={c} onClick={() => setFiltro(c)} className={'shrink-0 px-3 py-1 rounded-full text-[11px] font-bold border ' + (filtro === c ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-[#16382D] text-slate-300 border-emerald-900/40')}>{c}</button>)}
+              </div>
+              <Aviso />
+              {lista.length === 0 ? <p className="text-center text-xs text-slate-400 my-6">{items.length === 0 ? 'Tu Caja Fuerte está vacía. Toca “+ Nueva” para guardar tu primera clave.' : 'No hay resultados.'}</p> : lista.map(it => (
+                <div key={it.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{icono(it.cat)}</span>
+                    <div className="flex-1 min-w-0"><div className="text-[14px] font-bold text-slate-100 truncate">{it.nombre}</div><div className="text-[12px] text-slate-400 truncate">{it.usuario || '—'}</div></div>
+                    <button onClick={() => { setMsg(''); setEdit({ ...it }); }} className="text-slate-400 px-1">✏️</button>
+                    <button onClick={() => borrarItem(it)} className="text-slate-500 px-1">🗑️</button>
+                  </div>
+                  <div className="font-mono text-[13px] text-emerald-200 mt-2 break-all">{ver[it.id] ? (it.clave || '—') : '••••••••••'}</div>
+                  {ver[it.id] && (it.url || it.nota) && <div className="text-[11px] text-slate-400 mt-1">{it.url && <div className="break-all">{it.url}</div>}{it.nota && <div>{it.nota}</div>}</div>}
+                  <div className="flex gap-2 mt-2">
+                    <button onClick={() => verUno(it.id)} className="flex-1 bg-[#112A20] text-slate-200 text-[11px] font-bold rounded-xl py-1.5 border border-emerald-900/40">{ver[it.id] ? '🙈 Ocultar' : '👁 Ver'}</button>
+                    <button onClick={() => copiar(it.clave, 'Clave')} className="flex-1 bg-[#112A20] text-slate-200 text-[11px] font-bold rounded-xl py-1.5 border border-emerald-900/40">📋 Clave</button>
+                    {it.usuario && <button onClick={() => copiar(it.usuario, 'Usuario')} className="flex-1 bg-[#112A20] text-slate-200 text-[11px] font-bold rounded-xl py-1.5 border border-emerald-900/40">📋 Usuario</button>}
+                  </div>
+                </div>
+              ))}
+              <div className="mt-4 bg-[#16382D] rounded-2xl p-3 border border-emerald-900/30">
+                {!cambiando ? <button onClick={() => { setCambiando(true); setMsg(''); }} className="text-xs text-emerald-300 font-bold">⚙️ Cambiar la clave de la Caja Fuerte</button> : (
+                  <div>
+                    <label className={lbl}>Clave nueva</label><input type="password" autoComplete="new-password" className={cls} value={clave} onChange={e => setClave(e.target.value)} />
+                    <label className={lbl}>Repite la clave nueva</label><input type="password" autoComplete="new-password" className={cls} value={clave2} onChange={e => setClave2(e.target.value)} />
+                    <div className="flex gap-2 mt-2"><button disabled={busy} onClick={cambiarClave} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">Cambiar</button><button onClick={() => { setCambiando(false); setClave(''); setClave2(''); setMsg(''); }} className="px-3 bg-[#112A20] text-slate-300 font-bold py-2 rounded-xl text-xs">Cancelar</button></div>
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 mt-3 text-center">Cifrado en tu celular. Se bloquea sola a los 2 minutos o al salir de la app.</p>
+            </div>
+          );
+        };
+
         const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
           const [pestana, setPestana] = React.useState('mios');
           const [items, setItems] = React.useState(null);
@@ -1232,6 +1472,7 @@
           const [juegoActual, setJuegoActual] = useState(null);
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
           const [vehiculos, setVehiculos] = useState([]);
+          const [cajaFuerte, setCajaFuerte] = useState(null);
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
@@ -1365,6 +1606,7 @@
                   setCuentasPorPagar(cloudData.cuentasPorPagar || []);
                   setTerceros(cloudData.terceros || []);
                   setVehiculos(cloudData.vehiculos || []);
+                  setCajaFuerte(cloudData.cajaFuerte || null);
                   setNombreUsuario(cloudData.nombre || '');
                   setNombreOmitido(!!cloudData.nombreOmitido);
                   setFotoUsuario(cloudData.foto || '');
@@ -1385,10 +1627,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, cajaFuerte, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, cajaFuerte, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -1467,7 +1709,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]); setVehiculos([]);
+            setTerceros([]); setVehiculos([]); setCajaFuerte(null);
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -2449,6 +2691,11 @@
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Vehículo</span><span className="block text-xs text-slate-400">Tanqueo, mantenimiento, SOAT, tecno y gastos de tu carro o moto</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
+                        <button onClick={() => setMultiSub('caja')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <span className="text-3xl">🔐</span>
+                          <span className="flex-1"><span className="block text-base font-bold text-slate-100">Caja Fuerte</span><span className="block text-xs text-slate-400">Guarda con clave tus contraseñas de correos, bancos y más</span></span>
+                          <span className="text-[#D4AF37] font-bold">›</span>
+                        </button>
                         <button onClick={() => setMultiSub('juegos')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🎮</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Juegos</span><span className="block text-xs text-slate-400">6 juegos para relajarte y aprender de tu plata</span></span>
@@ -2458,6 +2705,9 @@
                     )}
                     {multiSub === 'indicadores' && (
                       <IndicadoresVista token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
+                    )}
+                    {multiSub === 'caja' && (
+                      <CajaFuerteVista caja={cajaFuerte} setCaja={setCajaFuerte} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'vehiculo' && (
                       <VehiculoVista vehiculos={vehiculos} setVehiculos={setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => setMovimientos(prev => [m, ...prev])} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onVolver={() => setMultiSub(null)} />
