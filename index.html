@@ -518,7 +518,9 @@
         const logoBancoAuto = (nombre) => {
           const n = String(nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
           const f = LOGOS_BANCOS.find(([clave]) => n.includes(clave));
-          return f ? 'logos/' + f[1] + '.png' : '';
+          if (f) return 'logos/' + f[1] + '.png';
+          if (n.includes('nubank') || /(^|[^a-z])nu([^a-z]|$)/.test(n)) return 'logos/nu.png';
+          return '';
         };
         const LogoCuenta = ({ cuenta, tam }) => {
           const [falla, setFalla] = React.useState(false);
