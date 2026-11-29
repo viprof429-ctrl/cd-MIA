@@ -149,6 +149,10 @@
   var css = [
     '#mia-ayuda{position:fixed;right:10px;bottom:76px;z-index:45;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}',
     '#mia-ayuda *{box-sizing:border-box}',
+    '#mia-ayuda.abajo{display:flex;flex-direction:column-reverse}',
+    '#mia-ayuda.abajo #mia-panel{margin-bottom:0;margin-top:6px}',
+    '#mia-muneco{touch-action:none;cursor:grab}',
+    '#mia-ayuda.moviendo #mia-muneco{cursor:grabbing}',
     '@media (min-width:768px){#mia-ayuda{right:calc(50vw - 224px + 10px);bottom:calc((100vh - 92vh)/2 + 76px)}}',
     '#mia-muneco{width:70px;height:87px;border:0;background:none;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;display:block;margin-left:auto}',
     '#mia-muneco svg{width:100%;height:100%;overflow:visible;display:block}',
@@ -338,13 +342,84 @@
     pintarMudo();
   });
 
+  /* ===== Mover al ayudante por la pantalla (arrastrar el muñeco) ===== */
+  var posGuardada = null;
+  try { posGuardada = JSON.parse(localStorage.getItem('mia_ayuda_pos') || 'null'); } catch (e) {}
+  function limitar(r, b) {
+    var w = window.innerWidth, h = window.innerHeight;
+    return { r: Math.max(4, Math.min(w - 74, r)), b: Math.max(4, Math.min(h - 91, b)) };
+  }
+  function aplicarPos(pos) {
+    if (!pos) return;
+    var q = limitar(pos.r, pos.b);
+    cont.style.right = q.r + 'px'; cont.style.bottom = q.b + 'px'; cont.style.top = 'auto'; cont.style.left = 'auto';
+  }
+  aplicarPos(posGuardada);
+  window.addEventListener('resize', function () { if (!panel.classList.contains('abierto')) aplicarPos(posGuardada); });
+  (function () {
+    var arrastrando = false, movido = false, x0 = 0, y0 = 0, r0 = 0, b0 = 0;
+    muneco.addEventListener('pointerdown', function (ev) {
+      if (panel.classList.contains('abierto')) return;
+      var rc = cont.getBoundingClientRect();
+      arrastrando = true; movido = false; x0 = ev.clientX; y0 = ev.clientY;
+      r0 = window.innerWidth - rc.right; b0 = window.innerHeight - rc.bottom;
+      try { muneco.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    muneco.addEventListener('pointermove', function (ev) {
+      if (!arrastrando) return;
+      var dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!movido && Math.abs(dx) + Math.abs(dy) < 8) return;
+      movido = true; cont.classList.add('moviendo');
+      var q = limitar(r0 - dx, b0 - dy);
+      posGuardada = q; aplicarPos(q);
+    });
+    function fin() {
+      if (!arrastrando) return;
+      arrastrando = false; cont.classList.remove('moviendo');
+      if (movido) {
+        try { localStorage.setItem('mia_ayuda_pos', JSON.stringify(posGuardada)); } catch (e) {}
+        setTimeout(function () { movido = false; }, 0);
+      }
+    }
+    muneco.addEventListener('pointerup', fin);
+    muneco.addEventListener('pointercancel', fin);
+    muneco.addEventListener('click', function (ev) { if (movido) { ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+  })();
+
   function abrir() {
+    // Si el muñeco está en la parte alta, el panel se abre hacia abajo
+    var rm = muneco.getBoundingClientRect();
+    // Ajustar a los lados para que el panel quepa completo en la pantalla
+    var anchoPanel = Math.min(340, window.innerWidth - 20);
+    var izq = Math.max(4, Math.min(rm.left, window.innerWidth - anchoPanel - 4));
+    cont.style.left = izq + 'px'; cont.style.right = 'auto';
+    muneco.style.marginLeft = Math.max(0, rm.left - izq) + 'px';
+    if (rm.top < window.innerHeight * 0.5) {
+      cont.classList.add('abajo');
+      cont.style.top = rm.top + 'px'; cont.style.bottom = 'auto';
+      panel.style.maxHeight = Math.max(160, window.innerHeight - rm.bottom - 16) + 'px';
+    } else {
+      panel.style.maxHeight = Math.max(160, rm.top - 12) + 'px';
+    }
     panel.classList.add('abierto');
     verTab('p');
     resp.classList.remove('visible');
     hablar('¿En qué te ayudo? Escribe tu pregunta o toca un tema.');
   }
-  function cerrar() { panel.classList.remove('abierto'); callar(); }
+  function cerrar() {
+    var abierto = panel.classList.contains('abierto');
+    panel.classList.remove('abierto'); callar();
+    if (abierto) {
+      var rm = muneco.getBoundingClientRect();
+      cont.classList.remove('abajo');
+      muneco.style.marginLeft = '';
+      cont.style.top = 'auto'; cont.style.left = 'auto';
+      cont.style.right = (window.innerWidth - rm.right) + 'px';
+      cont.style.bottom = (window.innerHeight - rm.bottom) + 'px';
+      posGuardada = { r: window.innerWidth - rm.right, b: window.innerHeight - rm.bottom };
+    }
+    panel.style.maxHeight = '';
+  }
   muneco.addEventListener('click', function () {
     if (panel.classList.contains('abierto')) cerrar(); else abrir();
   });
