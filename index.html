@@ -2011,6 +2011,9 @@
 
           const [modalNuevaCuenta, setModalNuevaCuenta] = useState(false);
           const [nuevoNombre, setNuevoNombre] = useState('');
+          const [nuevaTarjeta, setNuevaTarjeta] = useState('');
+          const [editTarjeta, setEditTarjeta] = useState('');
+          const soloDig4 = (v) => String(v).replace(/\D/g, '').slice(0, 4);
           const [nuevoTipo, setNuevoTipo] = useState('Banco');
           const [nuevoSaldoInitDisplay, setNuevoSaldoInitDisplay] = useState('');
 
@@ -2201,7 +2204,7 @@
           const actualizarSaldoInicial = () => {
             if (!cuentaAEditar) return;
             const nuevoMonto = obtenerNumeroLimpio(saldoEditadoValorDisplay);
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado } : c)));
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo Actualizado', 'El saldo inicial y su fecha han sido modificados.');
@@ -2214,8 +2217,8 @@
               return;
             }
             const iconos = { Efectivo: '💵', Banco: '🏦', Billetera: '📱' };
-            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: iconos[nuevoTipo] }]);
-            setNuevoNombre('');
+            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: iconos[nuevoTipo], ...(nuevaTarjeta.length === 4 ? { tarjetas: [nuevaTarjeta] } : {}) }]);
+            setNuevoNombre(''); setNuevaTarjeta('');
             setNuevoSaldoInitDisplay('');
             setModalNuevaCuenta(false);
           };
@@ -2801,7 +2804,7 @@
                               <span className="text-[10px] font-bold text-slate-400">{t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
                               <p className="text-[14px] font-bold text-slate-200">{formatoCOP(c.saldoInicial, simboloMoneda)}</p>
                             </div>
-                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay(formatearInputEnVivo(c.saldoInicial)); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
+                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay(formatearInputEnVivo(c.saldoInicial)); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
                           </div>
                         </div>
                       );
@@ -3000,6 +3003,10 @@
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">Nuevo saldo de arranque:</label>
                       <input type="text" value={saldoEditadoValorDisplay} onChange={(e) => setSaldoEditadoValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold mb-3 outline-none" />
                     </div>
+                    <div>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">💳 Últimos 4 dígitos de la tarjeta{cuentaAEditar && (cuentaAEditar.tarjetas || []).length ? ' (guardadas: ' + cuentaAEditar.tarjetas.join(', ') + ')' : ''}:</label>
+                      <input type="text" inputMode="numeric" placeholder="Ej: 7192" value={editTarjeta} onChange={(e) => setEditTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    </div>
                     <div className="flex gap-2">
                       <button onClick={() => setModalEditarSaldo(false)} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
                       <button onClick={actualizarSaldoInicial} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Guardar Saldo</button>
@@ -3014,6 +3021,10 @@
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Nueva Cuenta</h3>
                     <input type="text" placeholder="Nombre" value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     <input type="text" placeholder="Saldo Inicial" value={nuevoSaldoInitDisplay} onChange={(e) => setNuevoSaldoInitDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    <div>
+                      <input type="text" inputMode="numeric" placeholder="Últimos 4 dígitos de la tarjeta (opcional)" value={nuevaTarjeta} onChange={(e) => setNuevaTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                      <p className="text-[10px] text-slate-400 mt-1">Así MIA reconoce el banco al pegar los mensajes de compras.</p>
+                    </div>
                     <div className="flex gap-2">
                       <button onClick={() => setModalNuevaCuenta(false)} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
                       <button onClick={guardarNuevaCuenta} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Crear</button>
