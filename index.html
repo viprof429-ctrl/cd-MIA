@@ -529,6 +529,15 @@
           return <span className={tam === 'g' ? 'text-5xl' : 'text-3xl'}>{cuenta.icono}</span>;
         };
 
+        const JuegoMontado = ({ id, onSalir }) => {
+          const ref = React.useRef(null);
+          React.useEffect(() => {
+            if (!ref.current || !window.MIA_JUEGOS) return undefined;
+            return window.MIA_JUEGOS.montar(ref.current, id, onSalir);
+          }, [id]);
+          return <div ref={ref}></div>;
+        };
+
         const LogoHeaderMIA = ({ logoCustom, foto, onFoto }) => (
           <div className="flex items-center">
             <button onClick={onFoto} aria-label="Mi foto" className="relative mr-2 shrink-0">
@@ -565,6 +574,7 @@
           const [nombreOmitido, setNombreOmitido] = useState(false);
           const [fotoUsuario, setFotoUsuario] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
+          const [juegoActual, setJuegoActual] = useState(null);
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
@@ -1661,6 +1671,10 @@
                       <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
                       <span className="text-[#D4AF37] font-bold">›</span>
                     </button>
+                    <button onClick={() => { setJuegoActual(null); setTab('multi'); }} className="w-full mb-1 mt-2 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
+                      <span className="flex items-center gap-3"><span className="text-xl">🎮</span><span className="text-sm font-bold text-slate-100">Multimedia</span></span>
+                      <span className="text-[#D4AF37] font-bold">›</span>
+                    </button>
 
                     <h3 className="text-base font-bold text-slate-100 mt-5 mb-2.5">{t.movRecientes}</h3>
                     {movimientos.length === 0 ? (
@@ -1755,6 +1769,30 @@
                       <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
                       <button onClick={guardarMovimiento} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg mt-2 transition">{t.guardarMovBtn}</button>
                     </div>
+                  </div>
+                )}
+
+                {tab === 'multi' && (
+                  <div>
+                    {!juegoActual ? (
+                      <div>
+                        <div className="flex justify-between items-center mb-1">
+                          <h3 className="text-lg font-extrabold text-slate-100">🎮 Multimedia</h3>
+                          <button onClick={() => setTab('inicio')} className="text-xs text-emerald-400 font-bold hover:underline">‹ Inicio</button>
+                        </div>
+                        <p className="text-[13px] text-emerald-300 mb-4">Juegos para relajarte y aprender de tu plata.</p>
+                        {(window.MIA_JUEGOS ? window.MIA_JUEGOS.lista : []).map((j) => (
+                          <button key={j.id} onClick={() => setJuegoActual(j.id)} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                            <span className="text-3xl">{j.icono}</span>
+                            <span className="flex-1"><span className="block text-base font-bold text-slate-100">{j.titulo}</span><span className="block text-xs text-slate-400">{j.desc}</span></span>
+                            <span className="text-[#D4AF37] font-bold">›</span>
+                          </button>
+                        ))}
+                        <p className="text-[11px] text-slate-500 text-center mt-4">Pronto: más juegos.</p>
+                      </div>
+                    ) : (
+                      <JuegoMontado key={juegoActual} id={juegoActual} onSalir={() => setJuegoActual(null)} />
+                    )}
                   </div>
                 )}
 
@@ -2020,6 +2058,7 @@
 
         ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     </script>
+    <script src="mia-juegos.js"></script>
     <script src="mia-ayuda.js" defer></script>
     <script src="mia-actualizar.js" defer></script>
 </body>
