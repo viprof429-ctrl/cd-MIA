@@ -1,20 +1,7 @@
 {
-  "version": "2026-11-28.3",
+  "version": "2026-11-28.4",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Busca terceros por nombre o cédula al registrar movimientos",
-    "Pega el mensaje de tu banco y MIA llena los datos",
-    "Crea y edita terceros desde CxC / CxP",
-    "Los reportes de cuentas por cobrar y por pagar ahora muestran la columna Abono",
-    "Nueva tarjeta MIA Wallet con tu nombre o apodo",
-    "Ahora puedes poner tu foto en la barra superior",
-    "Nuevo módulo Ing/Gas para registrar ingresos y gastos",
-    "Puedes poner el logo de tu banco en cada cuenta",
-    "Los logos de los bancos aparecen solos en tus cuentas",
-    "Nuevo módulo Multimedia con 6 juegos",
-    "Nuevos indicadores financieros en Multimedia: tus números y el mercado (dólar, euro, petróleo, UVR, usura)",
-    "Nuevo submódulo Vehículo en Multimedia: tanqueo, mantenimiento, SOAT, tecno y gastos",
-    "Vehículo: pega el mensaje del banco, el gasto pasa solo a Ing/Gas y ahora incluye pico y placa",
-    "Nueva Caja Fuerte en Multimedia: guarda tus claves cifradas con una clave que solo tú conoces"
+    "El ayudante de MIA ahora conoce todos los módulos nuevos: pregúntale lo que quieras"
   ]
 }
