@@ -7,7 +7,10 @@
   var LISTA = [
     { id: 'trivia', icono: '🧠', titulo: 'Trivia del Ahorro', desc: '10 preguntas para saber más de tu plata' },
     { id: 'memoria', icono: '🃏', titulo: 'Memoria de Monedas', desc: 'Encuentra las parejas con el menor número de intentos' },
-    { id: 'gastoingreso', icono: '⚡', titulo: 'Gasto o Ingreso', desc: 'Clasifica rápido cada movimiento' }
+    { id: 'gastoingreso', icono: '⚡', titulo: 'Gasto o Ingreso', desc: 'Clasifica rápido cada movimiento' },
+    { id: 'sopa', icono: '🔎', titulo: 'Sopa de Letras', desc: 'Encuentra las palabras del mundo del dinero' },
+    { id: 'serpiente', icono: '🐍', titulo: 'Serpiente Dorada', desc: 'Recoge monedas sin chocar' },
+    { id: 'ahorcado', icono: '🔤', titulo: 'Ahorcado Financiero', desc: 'Adivina la palabra antes de que se acaben los intentos' }
   ];
 
   /* ===== utilidades ===== */
@@ -53,7 +56,23 @@
       '.mj .bi{border:0;border-radius:16px;padding:16px;font-size:15px;font-weight:900;cursor:pointer}',
       '.mj .bi.i{background:#10B981;color:#0D211A}',
       '.mj .bi.g{background:#ef4444;color:#fff}',
-      '.mj .res{text-align:center;font-weight:800;font-size:14px;min-height:22px;margin-top:10px}'
+      '.mj .res{text-align:center;font-weight:800;font-size:14px;min-height:22px;margin-top:10px}',
+      '.mj .sopa{display:grid;gap:3px;touch-action:manipulation;user-select:none;-webkit-user-select:none}',
+      '.mj .let{aspect-ratio:1;border:0;border-radius:8px;background:#0D211A;color:#e2f3ea;font-size:15px;font-weight:800;padding:0;cursor:pointer}',
+      '.mj .let.ini{background:#b45309;color:#fff}',
+      '.mj .let.ok{background:#065f46;color:#F0D98A}',
+      '.mj .pal{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
+      '.mj .pal span{background:#0D211A;border:1px solid rgba(16,185,129,.25);border-radius:10px;padding:4px 9px;font-size:12px;font-weight:700}',
+      '.mj .pal span.hecha{text-decoration:line-through;opacity:.5;color:#6ee7b7}',
+      '.mj canvas{display:block;width:100%;border-radius:16px;background:#0D211A;border:1px solid rgba(212,175,55,.4);touch-action:none}',
+      '.mj .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:210px;margin:10px auto 0}',
+      '.mj .pad button{background:#16382D;color:#D4AF37;border:1px solid rgba(212,175,55,.4);border-radius:14px;padding:12px 0;font-size:18px;font-weight:900;cursor:pointer}',
+      '.mj .teclado{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:10px}',
+      '.mj .tecla{width:34px;height:38px;border:0;border-radius:9px;background:#0D211A;color:#e2f3ea;font-size:15px;font-weight:800;cursor:pointer;padding:0}',
+      '.mj .tecla.bien{background:#065f46;color:#F0D98A}',
+      '.mj .tecla.mal{background:#7f1d1d;color:#fecaca}',
+      '.mj .tecla:disabled{cursor:default}',
+      '.mj .palabra{font-size:26px;font-weight:900;letter-spacing:6px;text-align:center;color:#F0D98A;margin:6px 0;word-break:break-all}'
     ].join('');
     document.head.appendChild(st);
   }
@@ -214,8 +233,234 @@
     return function () { if (timer) clearTimeout(timer); };
   }
 
+
+  /* ===== 4. SOPA DE LETRAS ===== */
+  var PALABRAS_SOPA = ['AHORRO', 'DEUDA', 'BANCO', 'GASTO', 'TARJETA', 'CREDITO', 'INGRESO', 'INTERES', 'FONDO', 'PRESTAMO', 'SALDO', 'META', 'EFECTIVO', 'MONEDA', 'CUENTA', 'SUELDO', 'COBRO', 'PLATA', 'CAJA', 'PAGO'];
+  function sopa(el, salir) {
+    var N = 9, grid, palabras, hechas, ini, cel, t0, timer = null, fin;
+    var DIRS = [[0, 1], [1, 0], [1, 1]];
+    function generar() {
+      for (var intento = 0; intento < 50; intento++) {
+        var lista = mezclar(PALABRAS_SOPA).slice(0, 6).sort(function (a, b) { return b.length - a.length; });
+        var g = []; for (var r = 0; r < N; r++) { g.push([]); for (var c = 0; c < N; c++) g[r].push(''); }
+        var ok = true;
+        for (var w = 0; w < lista.length && ok; w++) {
+          var pal = lista[w], puesta = false;
+          for (var k = 0; k < 300 && !puesta; k++) {
+            var d = DIRS[Math.floor(Math.random() * DIRS.length)];
+            var r0 = Math.floor(Math.random() * N), c0 = Math.floor(Math.random() * N);
+            var r1 = r0 + d[0] * (pal.length - 1), c1 = c0 + d[1] * (pal.length - 1);
+            if (r1 >= N || c1 >= N) continue;
+            var cabe = true;
+            for (var i = 0; i < pal.length; i++) { var x = g[r0 + d[0] * i][c0 + d[1] * i]; if (x !== '' && x !== pal[i]) { cabe = false; break; } }
+            if (!cabe) continue;
+            for (var j = 0; j < pal.length; j++) g[r0 + d[0] * j][c0 + d[1] * j] = pal[j];
+            puesta = true;
+          }
+          if (!puesta) ok = false;
+        }
+        if (ok) {
+          var ABC = 'ABCDEFGHIJLMNOPRSTUV';
+          for (var a = 0; a < N; a++) for (var b = 0; b < N; b++) if (g[a][b] === '') g[a][b] = ABC.charAt(Math.floor(Math.random() * ABC.length));
+          return { g: g, lista: lista };
+        }
+      }
+      return null;
+    }
+    function nueva() {
+      var p = generar();
+      grid = p.g; palabras = p.lista; hechas = {}; ini = null; fin = false; t0 = Date.now();
+      pintar();
+      if (timer) clearInterval(timer);
+      timer = setInterval(function () { var t = el.querySelector('#mj-t'); if (t && !fin) t.textContent = Math.floor((Date.now() - t0) / 1000) + ' s'; }, 500);
+    }
+    function pintar() {
+      var rec = leerRecord('sopa');
+      var h = '<div class="top"><h3>🔎 Sopa de Letras</h3><button class="mini" data-x="salir">‹ Volver</button></div>'
+        + '<div class="info"><span>Tiempo: <b id="mj-t">0 s</b></span><span>Mejor: ' + (rec === null ? '—' : rec + ' s') + '</span></div>'
+        + '<div class="sopa" style="grid-template-columns:repeat(' + N + ',1fr)">';
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) h += '<button class="let" type="button" data-r="' + r + '" data-c="' + c + '">' + grid[r][c] + '</button>';
+      h += '</div><div class="pal">';
+      palabras.forEach(function (w) { h += '<span data-w="' + w + '" class="' + (hechas[w] ? 'hecha' : '') + '">' + w + '</span>'; });
+      h += '</div><div class="res" id="mj-res">Toca la primera letra y luego la última de cada palabra</div>';
+      el.innerHTML = h;
+      cel = {};
+      el.querySelectorAll('.let').forEach(function (b) {
+        cel[b.getAttribute('data-r') + ',' + b.getAttribute('data-c')] = b;
+        b.addEventListener('click', function () { tocar(Number(b.getAttribute('data-r')), Number(b.getAttribute('data-c'))); });
+      });
+      // restaurar celdas ya encontradas
+      Object.keys(hechas).forEach(function (w) { hechas[w].forEach(function (k) { cel[k].classList.add('ok'); }); });
+    }
+    function tocar(r, c) {
+      if (fin) return;
+      var msg = el.querySelector('#mj-res');
+      if (!ini) { ini = { r: r, c: c }; cel[r + ',' + c].classList.add('ini'); msg.textContent = 'Ahora toca la última letra'; return; }
+      var r0 = ini.r, c0 = ini.c;
+      cel[r0 + ',' + c0].classList.remove('ini'); ini = null;
+      var dr = r - r0, dc = c - c0, largo = Math.max(Math.abs(dr), Math.abs(dc));
+      var recta = (dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc)) && largo > 0;
+      if (!recta) { msg.textContent = 'Tiene que ser en línea recta. Intenta de nuevo.'; return; }
+      var sr = Math.sign(dr), sc = Math.sign(dc), txt = '', celdas = [];
+      for (var i = 0; i <= largo; i++) { txt += grid[r0 + sr * i][c0 + sc * i]; celdas.push((r0 + sr * i) + ',' + (c0 + sc * i)); }
+      var rev = txt.split('').reverse().join('');
+      var hallada = palabras.filter(function (w) { return !hechas[w] && (w === txt || w === rev); })[0];
+      if (!hallada) { msg.textContent = 'Esa no es una palabra de la lista.'; return; }
+      hechas[hallada] = celdas;
+      celdas.forEach(function (k) { cel[k].classList.add('ok'); });
+      el.querySelector('[data-w="' + hallada + '"]').classList.add('hecha');
+      msg.textContent = '✅ ¡Encontraste ' + hallada + '!';
+      if (Object.keys(hechas).length === palabras.length) ganar();
+    }
+    function ganar() {
+      fin = true;
+      var seg = Math.floor((Date.now() - t0) / 1000), rec = leerRecord('sopa'), nuevoRec = rec === null || seg < rec;
+      if (nuevoRec) guardarRecord('sopa', seg);
+      el.querySelector('#mj-res').innerHTML = '🎉 ¡Completaste la sopa en ' + seg + ' s!' + (nuevoRec ? ' Nuevo récord.' : '') + '<br><br><button class="gran" type="button" id="mj-otra">Jugar otra vez</button>';
+      el.querySelector('#mj-otra').addEventListener('click', nueva);
+    }
+    nueva();
+    return function () { if (timer) clearInterval(timer); };
+  }
+
+  /* ===== 5. SERPIENTE DORADA ===== */
+  function serpiente(el, salir) {
+    var N = 15, cel = 22, cv, ctx, cuerpo, dir, sig, comida, puntos, vivo, loop = null, empezo, tecla;
+    function nueva() {
+      var rec = leerRecord('serpiente');
+      el.innerHTML = '<div class="top"><h3>🐍 Serpiente Dorada</h3><button class="mini" data-x="salir">‹ Volver</button></div>'
+        + '<div class="info"><span>Monedas: <b id="mj-p">0</b></span><span>Mejor: ' + (rec === null ? '—' : rec) + '</span></div>'
+        + '<canvas id="mj-cv" width="' + (N * cel) + '" height="' + (N * cel) + '"></canvas>'
+        + '<div class="pad"><span></span><button type="button" data-d="u" aria-label="Arriba">▲</button><span></span>'
+        + '<button type="button" data-d="l" aria-label="Izquierda">◀</button><button type="button" data-d="d" aria-label="Abajo">▼</button><button type="button" data-d="r" aria-label="Derecha">▶</button></div>'
+        + '<div class="res" id="mj-res">Desliza el dedo o usa las flechas para empezar</div>';
+      cv = el.querySelector('#mj-cv'); ctx = cv.getContext('2d');
+      cuerpo = [{ x: 7, y: 7 }, { x: 6, y: 7 }, { x: 5, y: 7 }]; dir = { x: 1, y: 0 }; sig = dir; puntos = 0; vivo = true; empezo = false;
+      poner();
+      dibujar();
+      el.querySelectorAll('.pad button').forEach(function (b) { b.addEventListener('click', function () { girar(b.getAttribute('data-d')); }); });
+      var x0 = 0, y0 = 0;
+      cv.addEventListener('touchstart', function (e) { var t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+      cv.addEventListener('touchend', function (e) {
+        var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        girar(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : (dy > 0 ? 'd' : 'u'));
+      }, { passive: true });
+    }
+    function poner() {
+      do { comida = { x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N) }; }
+      while (cuerpo.some(function (s) { return s.x === comida.x && s.y === comida.y; }));
+    }
+    function girar(d) {
+      if (!vivo) return;
+      var n = { u: { x: 0, y: -1 }, d: { x: 0, y: 1 }, l: { x: -1, y: 0 }, r: { x: 1, y: 0 } }[d];
+      if (!n || (n.x === -dir.x && n.y === -dir.y)) return;
+      sig = n;
+      if (!empezo) { empezo = true; el.querySelector('#mj-res').textContent = ''; loop = setInterval(paso, 140); }
+    }
+    function paso() {
+      dir = sig;
+      var cab = { x: cuerpo[0].x + dir.x, y: cuerpo[0].y + dir.y };
+      var come = cab.x === comida.x && cab.y === comida.y;
+      var choca = cab.x < 0 || cab.y < 0 || cab.x >= N || cab.y >= N
+        || cuerpo.slice(0, come ? cuerpo.length : cuerpo.length - 1).some(function (s) { return s.x === cab.x && s.y === cab.y; });
+      if (choca) return perder();
+      cuerpo.unshift(cab);
+      if (come) { puntos++; el.querySelector('#mj-p').textContent = puntos; poner(); } else cuerpo.pop();
+      dibujar();
+    }
+    function dibujar() {
+      ctx.fillStyle = '#0D211A'; ctx.fillRect(0, 0, N * cel, N * cel);
+      ctx.fillStyle = 'rgba(16,185,129,.06)';
+      for (var i = 0; i < N; i++) for (var j = 0; j < N; j++) if ((i + j) % 2 === 0) ctx.fillRect(i * cel, j * cel, cel, cel);
+      ctx.fillStyle = '#F0D98A'; ctx.beginPath(); ctx.arc(comida.x * cel + cel / 2, comida.y * cel + cel / 2, cel * .36, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 2; ctx.stroke();
+      cuerpo.forEach(function (s, k) {
+        ctx.fillStyle = k === 0 ? '#34d399' : '#10B981';
+        ctx.fillRect(s.x * cel + 1, s.y * cel + 1, cel - 2, cel - 2);
+      });
+      var h = cuerpo[0]; ctx.fillStyle = '#0D211A';
+      ctx.fillRect(h.x * cel + 6, h.y * cel + 6, 3, 3); ctx.fillRect(h.x * cel + cel - 9, h.y * cel + 6, 3, 3);
+    }
+    function perder() {
+      vivo = false; clearInterval(loop); loop = null;
+      var rec = leerRecord('serpiente'), nuevoRec = rec === null || puntos > rec;
+      if (nuevoRec && puntos > 0) guardarRecord('serpiente', puntos);
+      el.querySelector('#mj-res').innerHTML = '💥 ¡Chocaste! Recogiste ' + puntos + ' monedas.' + (nuevoRec && puntos > 0 ? ' Nuevo récord.' : '') + '<br><br><button class="gran" type="button" id="mj-otra">Jugar otra vez</button>';
+      el.querySelector('#mj-otra').addEventListener('click', nueva);
+    }
+    tecla = function (e) {
+      var m = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' }[e.key];
+      if (m) { e.preventDefault(); girar(m); }
+    };
+    document.addEventListener('keydown', tecla);
+    nueva();
+    return function () { if (loop) clearInterval(loop); document.removeEventListener('keydown', tecla); };
+  }
+
+  /* ===== 6. AHORCADO FINANCIERO ===== */
+  var PALABRAS_AH = [
+    ['AHORRO', 'Parte del ingreso que no se gasta'], ['PRESUPUESTO', 'Plan de cómo usarás tu dinero'], ['INTERES', 'Lo que cobra o paga un banco por el dinero'],
+    ['DEUDA', 'Dinero que debes'], ['INVERSION', 'Poner dinero a trabajar para que crezca'], ['PATRIMONIO', 'Lo que tienes menos lo que debes'],
+    ['INGRESO', 'Dinero que entra'], ['GASTO', 'Dinero que sale'], ['CREDITO', 'Dinero prestado que se paga con intereses'],
+    ['EFECTIVO', 'Dinero en billetes y monedas'], ['TARJETA', 'Plástico para pagar sin llevar efectivo'], ['PRESTAMO', 'Dinero que te dan y debes devolver'],
+    ['SALDO', 'Lo que queda en tu cuenta'], ['INFLACION', 'Aumento general de los precios'], ['DIVERSIFICAR', 'No poner todo el dinero en un solo lugar'],
+    ['EMERGENCIA', 'Tipo de fondo para imprevistos'], ['TRANSFERENCIA', 'Enviar dinero de una cuenta a otra'], ['COBRAR', 'Pedir el pago de lo que te deben'],
+    ['MENSUALIDAD', 'Pago que se hace cada mes'], ['FACTURA', 'Documento que dice cuánto debes pagar']
+  ];
+  function ahorcado(el, salir) {
+    var MAX = 6, par, pal, usadas, fallos, fin, racha = 0;
+    function nueva() {
+      par = PALABRAS_AH[Math.floor(Math.random() * PALABRAS_AH.length)]; pal = par[0]; usadas = {}; fallos = 0; fin = false;
+      pintar();
+    }
+    function dibujo() {
+      var p = [
+        '<circle cx="110" cy="48" r="14" />', '<line x1="110" y1="62" x2="110" y2="105" />', '<line x1="110" y1="72" x2="90" y2="92" />',
+        '<line x1="110" y1="72" x2="130" y2="92" />', '<line x1="110" y1="105" x2="94" y2="132" />', '<line x1="110" y1="105" x2="126" y2="132" />'
+      ];
+      return '<svg viewBox="0 0 200 150" width="100%" style="max-height:150px"><g stroke="#D4AF37" stroke-width="4" fill="none" stroke-linecap="round">'
+        + '<line x1="30" y1="142" x2="130" y2="142" /><line x1="60" y1="142" x2="60" y2="14" /><line x1="60" y1="14" x2="110" y2="14" /><line x1="110" y1="14" x2="110" y2="34" /></g>'
+        + '<g stroke="#f87171" stroke-width="4" fill="none" stroke-linecap="round">' + p.slice(0, fallos).join('') + '</g></svg>';
+    }
+    function mostrada() { return pal.split('').map(function (l) { return usadas[l] || fin && fallos >= MAX ? l : '_'; }).join(' '); }
+    function pintar() {
+      var rec = leerRecord('ahorcado');
+      var h = '<div class="top"><h3>🔤 Ahorcado Financiero</h3><button class="mini" data-x="salir">‹ Volver</button></div>'
+        + '<div class="info"><span>Intentos: <b id="mj-f">' + (MAX - fallos) + '</b></span><span>Racha: ' + racha + ' · Mejor: ' + (rec === null ? '—' : rec) + '</span></div>'
+        + '<div class="tarjeta">' + dibujo() + '<div class="palabra" id="mj-pal">' + mostrada() + '</div>'
+        + '<div class="info" style="justify-content:center;margin:0">💡 Pista: ' + esc(par[1]) + '</div></div>'
+        + '<div class="teclado">';
+      'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'.split('').forEach(function (l) { h += '<button class="tecla" type="button" data-l="' + l + '">' + l + '</button>'; });
+      h += '</div><div class="res" id="mj-res"></div>';
+      el.innerHTML = h;
+      el.querySelectorAll('.tecla').forEach(function (b) { b.addEventListener('click', function () { jugar(b.getAttribute('data-l'), b); }); });
+    }
+    function jugar(l, b) {
+      if (fin || usadas[l]) return;
+      usadas[l] = true; b.disabled = true;
+      if (pal.indexOf(l) >= 0) b.classList.add('bien'); else { b.classList.add('mal'); fallos++; }
+      var gano = pal.split('').every(function (x) { return usadas[x]; });
+      if (gano || fallos >= MAX) {
+        fin = true;
+        if (gano) { racha++; var rec = leerRecord('ahorcado'); if (rec === null || racha > rec) guardarRecord('ahorcado', racha); } else racha = 0;
+        el.querySelectorAll('.tecla').forEach(function (k) { k.disabled = true; });
+        el.querySelector('#mj-pal').textContent = pal.split('').join(' ');
+        el.querySelector('#mj-f').textContent = MAX - fallos;
+        el.querySelector('.tarjeta svg').outerHTML = dibujo();
+        el.querySelector('#mj-res').innerHTML = (gano ? '🎉 ¡Muy bien! La palabra era ' + pal : '😢 La palabra era ' + pal) + '<br><br><button class="gran" type="button" id="mj-otra">Siguiente palabra</button>';
+        el.querySelector('#mj-otra').addEventListener('click', nueva);
+        return;
+      }
+      el.querySelector('#mj-pal').textContent = mostrada();
+      el.querySelector('#mj-f').textContent = MAX - fallos;
+      el.querySelector('.tarjeta svg').outerHTML = dibujo();
+    }
+    nueva();
+  }
+
   /* ===== montar ===== */
-  var JUEGOS = { trivia: trivia, memoria: memoria, gastoingreso: gastoIngreso };
+  var JUEGOS = { trivia: trivia, memoria: memoria, gastoingreso: gastoIngreso, sopa: sopa, serpiente: serpiente, ahorcado: ahorcado };
   function montar(el, id, alSalir) {
     estilos();
     el.classList.add('mj');
