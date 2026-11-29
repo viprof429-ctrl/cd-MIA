@@ -173,6 +173,12 @@
         const analizarMensajeBanco = (texto, cuentasLista) => {
           const t = String(texto || '').replace(/\s+/g, ' ').trim();
           const n = normBanco(t);
+          // formato con etiquetas ("Comercio: ...  Fecha: ...") y terminación de la tarjeta
+          const sigEtq = '(?=\\s+(?:[A-Za-zÁÉÍÓÚáéíóúñÑ]+|Tarjeta\\s+[A-Za-zÁÉÍÓÚáéíóúñÑ]+|Tipo\\s+de\\s+[A-Za-zÁÉÍÓÚáéíóúñÑ]+)\\s*:|$)';
+          const mComercio = t.match(new RegExp('(?:Comercio|Establecimiento|Lugar|Sitio|Beneficiario|Destino|Detalle|Concepto)\\s*:\\s*(.+?)' + sigEtq, 'i'));
+          const comercioEtq = mComercio ? mComercio[1].trim() : '';
+          const mTarj = t.match(/(?:\*+\s*|x{3,}\s*|terminad[ao]\s+en\s+|terminacion\s+|final\s+)(\d{4})\b/i);
+          const tarjeta = mTarj ? mTarj[1] : '';
           // valor: primer monto que no sea saldo o disponible
           let valor = 0, finMonto = 0;
           const reMonto = /(?:\$|COP|COL\$)\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
@@ -196,6 +202,7 @@
           else if (fuerteGasto) tipo = 'Gasto';
           else if (ing) tipo = 'Ingreso';
           else if (/pago/.test(n)) tipo = 'Gasto';
+          if (!tipo && !ing && (comercioEtq || /tarjeta/.test(n))) tipo = 'Gasto';
           // concepto
           const resto = t.slice(finMonto);
           const reCon = tipo === 'Ingreso' ? /\bde\s+(.+?)(?=\s+(?:con|desde|el|la|a las|en tu|en su|usando|tarjeta|cuenta|cta|saldo|\d{1,2}[\/-])|[.,;:]|$)/gi
@@ -214,10 +221,11 @@
             const m2 = resto.match(/\bpor\s+(?![$\d])(.+?)(?=\s+(?:el|con|desde|a las|en)\b|[.,;:]|$)/i);
             if (m2) concepto = bonitoBanco(m2[1]);
           }
+          if (comercioEtq) concepto = bonitoBanco(comercioEtq);
           // categoría sugerida (nunca las de tercero, porque piden elegir un tercero)
           let categoria = '';
           if (tipo === 'Gasto') {
-            if (/supermercado|\bd1\b|exito|\bara\b|olimpica|jumbo|tienda|restaurante|rappi|domicilio|mercado|panader|carulla|frisby|crepes|pizza/.test(n)) categoria = 'Alimentación';
+            if (/supermercado|\bsuper\b|carnes|carnicer|fruver|abarrote|minimercado|surtimax|makro|pricesmart|\bd1\b|exito|\bara\b|olimpica|jumbo|tienda|restaurante|rappi|domicilio|mercado|panader|carulla|frisby|crepes|pizza/.test(n)) categoria = 'Alimentación';
             else if (/uber|didi|cabify|taxi|gasolina|terpel|primax|peaje|transmilenio|tullave|sitp|parqueadero|beat/.test(n)) categoria = 'Transporte';
             else if (/\bepm\b|codensa|enel|acueducto|claro|movistar|tigo|\betb\b|internet|arriendo|gas natural|vanti|energia|agua/.test(n)) categoria = 'Servicios / Hogar';
             else if (/cine|netflix|spotify|disney|\bbar\b|concierto|cinecolombia|hbo|prime video|youtube/.test(n)) categoria = 'Ocio / Salidas';
@@ -227,14 +235,18 @@
           } else if (tipo === 'Ingreso') {
             categoria = /nomina|salario|sueldo/.test(n) ? 'Salario / Nómina' : 'Otros Ingresos';
           }
-          // cuenta: si el mensaje nombra el banco y existe esa cuenta
+          // cuenta: 1) tarjeta ya conocida, 2) el mensaje nombra la cuenta, 3) el mensaje nombra el banco de la cuenta
           let cuentaId = '', cuentaNombre = '';
-          (cuentasLista || []).some(c => {
-            const nom = normBanco(c.nombre).trim();
-            if (nom.length >= 4 && n.includes(nom)) { cuentaId = c.id; cuentaNombre = c.nombre; return true; }
-            return false;
-          });
-          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre };
+          const lista = cuentasLista || [];
+          const poner = (c) => { cuentaId = c.id; cuentaNombre = c.nombre; return true; };
+          if (tarjeta) lista.some(c => (c.tarjetas || []).indexOf(tarjeta) >= 0 && poner(c));
+          if (!cuentaId) lista.some(c => { const nom = normBanco(c.nombre).trim(); return nom.length >= 4 && n.includes(nom) && poner(c); });
+          if (!cuentaId) {
+            const claves = LOGOS_BANCOS.map(x => x[0]).concat(['nubank']).filter(k => n.includes(k));
+            if (/(^|\s)nu(\s|:|$)/.test(n)) claves.push('nu');
+            lista.some(c => { const nom = normBanco(c.nombre); return claves.some(k => (k === 'nu' ? /(^|[^a-z])nu([^a-z]|$)/.test(nom) : nom.includes(k))) && poner(c); });
+          }
+          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre, tarjeta };
         };
 
         const notificar = (titulo, mensaje) => {
@@ -624,7 +636,7 @@
           else { carro = {}; [1, 2, 3, 4, 5].forEach(d => { carro[String(d)] = pDig((pp.dias || {})[d]); }); }
           return { modo: pp.modo === 'paridad' ? 'paridad' : 'semana', carro, moto: carro, horario_carro: pp.horario || '', horario_moto: pp.horario || '', digito_moto: pp.digitoMoto || 'ultimo' };
         };
-        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto }) => {
+        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta }) => {
           const [selId, setSelId] = React.useState(null);
           const [pest, setPest] = React.useState('resumen');
           const [editVeh, setEditVeh] = React.useState(null);
@@ -633,6 +645,7 @@
           const [pegar, setPegar] = React.useState(false);
           const [textoPegado, setTextoPegado] = React.useState('');
           const [lectura, setLectura] = React.useState(null);
+          const [tarjetaPend, setTarjetaPend] = React.useState('');
           const hoy = fechaHoy();
           const veh = vehiculos.find(v => v.id === selId) || vehiculos[0] || null;
           React.useEffect(() => {
@@ -672,6 +685,8 @@
             const r = analizarMensajeBanco(textoPegado, cuentas);
             if (!r.valor) { notificar('No encontré el valor', 'Revisa que el mensaje incluya el monto, por ejemplo $45.000.'); return; }
             aplicar(r);
+            if (r.cuentaId && r.tarjeta && onTarjeta) onTarjeta(r.cuentaId, r.tarjeta);
+            setTarjetaPend(r.tarjeta && !r.cuentaId ? r.tarjeta : '');
             setLectura({ valor: r.valor, fecha: r.fecha, concepto: r.concepto, cuenta: r.cuentaNombre });
             setTextoPegado(''); setPegar(false);
           };
@@ -687,6 +702,15 @@
                     <button onClick={() => leerBanco(aplicar)} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">Leer mensaje</button>
                     <button onClick={() => { setPegar(false); setTextoPegado(''); }} className="px-3 bg-[#16382D] text-slate-300 font-bold py-2 rounded-xl text-xs">Cancelar</button>
                   </div>
+                </div>
+              )}
+              {tarjetaPend && (
+                <div className="bg-[#112A20] rounded-2xl p-2.5 mt-1.5 border border-emerald-700/40">
+                  <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta terminada en <b>{tarjetaPend}</b>? La recordaré para la próxima vez.</p>
+                  <select defaultValue="" onChange={e => { const c = (cuentas || []).find(x => String(x.id) === e.target.value); if (!c) return; setF('cuentaId', c.id); if (onTarjeta) onTarjeta(c.id, tarjetaPend); setLectura(l => l ? { ...l, cuenta: c.nombre } : l); setTarjetaPend(''); }} className={cls}>
+                    <option value="" disabled>Elige la cuenta…</option>
+                    {(cuentas || []).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  </select>
                 </div>
               )}
               {lectura && <p className="text-[11px] text-emerald-300 mt-1.5">✅ Leí: {money(lectura.valor)}{lectura.fecha ? ' · ' + fmtFechaIso(lectura.fecha) : ''}{lectura.concepto ? ' · ' + lectura.concepto : ''}{lectura.cuenta ? ' · ' + lectura.cuenta : ''}. Revisa y completa lo que falte.</p>}
@@ -1833,6 +1857,10 @@
               notificar('No pude leer el portapapeles', 'Mantén presionado en el cuadro de texto y elige "Pegar".');
             }
           };
+          const recordarTarjeta = (cuentaId, tarjeta) => {
+            if (!cuentaId || !tarjeta) return;
+            setCuentas(prev => prev.map(c => String(c.id) === String(cuentaId) && (c.tarjetas || []).indexOf(tarjeta) < 0 ? { ...c, tarjetas: [...(c.tarjetas || []), tarjeta] } : c));
+          };
           const leerMensajeBanco = () => {
             const r = analizarMensajeBanco(textoPegado, cuentas);
             if (!r.valor) { notificar('No encontré el valor', 'Revisa que el mensaje incluya el monto, por ejemplo $45.000.'); return; }
@@ -1843,8 +1871,8 @@
             setValorDisplay(formatearInputEnVivo(String(r.valor)));
             setFechaMovimiento(r.fecha || fechaHoy());
             setConcepto(r.concepto || '');
-            if (r.cuentaId) setCuentaSeleccionada(r.cuentaId);
-            setResumenLectura({ tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
+            if (r.cuentaId) { setCuentaSeleccionada(r.cuentaId); recordarTarjeta(r.cuentaId, r.tarjeta); }
+            setResumenLectura({ tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, tarjeta: r.tarjeta, tarjetaPend: !!(r.tarjeta && !r.cuentaId), sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
             setTextoPegado('');
             setMostrarPegar(false);
           };
@@ -2636,6 +2664,15 @@
                           </div>
                           <p className="text-emerald-100">{resumenLectura.tipo} · {formatoCOP(resumenLectura.valor, simboloMoneda)} · {resumenLectura.fecha}{resumenLectura.cuenta ? ' · ' + resumenLectura.cuenta : ''}</p>
                           {resumenLectura.concepto && <p className="text-emerald-100">Concepto: {resumenLectura.concepto}</p>}
+                          {resumenLectura.tarjetaPend && (
+                            <div className="bg-[#112A20] rounded-xl p-2 mt-1 border border-emerald-700/40">
+                              <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta terminada en <b>{resumenLectura.tarjeta}</b>? La recordaré para la próxima vez.</p>
+                              <select defaultValue="" onChange={(e) => { const c = cuentas.find(x => String(x.id) === e.target.value); if (!c) return; setCuentaSeleccionada(c.id); recordarTarjeta(c.id, resumenLectura.tarjeta); setResumenLectura({ ...resumenLectura, cuenta: c.nombre, tarjetaPend: false }); }} className="w-full bg-[#0D211A] text-white rounded-lg p-2 border border-emerald-900/40 text-xs">
+                                <option value="" disabled>Elige la cuenta…</option>
+                                {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                              </select>
+                            </div>
+                          )}
                           <p className="text-[10px] text-amber-300/90">
                             {[resumenLectura.sinTipo && 'No pude saber si es gasto o ingreso, revísalo', resumenLectura.sinConcepto && 'Escribe el concepto', resumenLectura.sinFecha && 'No vi la fecha, puse la de hoy'].filter(Boolean).join('. ') || 'Revisa los datos y pulsa Guardar Movimiento.'}
                           </p>
@@ -2710,7 +2747,7 @@
                       <CajaFuerteVista caja={cajaFuerte} setCaja={setCajaFuerte} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'vehiculo' && (
-                      <VehiculoVista vehiculos={vehiculos} setVehiculos={setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => setMovimientos(prev => [m, ...prev])} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onVolver={() => setMultiSub(null)} />
+                      <VehiculoVista vehiculos={vehiculos} setVehiculos={setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => setMovimientos(prev => [m, ...prev])} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onTarjeta={recordarTarjeta} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'juegos' && (!juegoActual ? (
                       <div>
