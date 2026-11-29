@@ -506,6 +506,26 @@
           </div>
         );
 
+        // Logos de bancos y billeteras: se reconocen solos por el nombre de la cuenta
+        const LOGOS_BANCOS = [
+          ['bancolombia', 'bancolombia'], ['nequi', 'nequi'], ['agrario', 'banco-agrario'],
+          ['av villas', 'av-villas'], ['avvillas', 'av-villas'], ['caja social', 'caja-social'],
+          ['colpatria', 'colpatria'], ['bogota', 'banco-de-bogota'], ['occidente', 'banco-de-occidente'],
+          ['falabella', 'falabella'], ['popular', 'banco-popular'], ['uala', 'uala'],
+          ['santander', 'santander'], ['bbva', 'bbva'], ['itau', 'itau'], ['lulo', 'lulo']
+        ];
+        const logoBancoAuto = (nombre) => {
+          const n = String(nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          const f = LOGOS_BANCOS.find(([clave]) => n.includes(clave));
+          return f ? 'logos/' + f[1] + '.png' : '';
+        };
+        const LogoCuenta = ({ cuenta, tam }) => {
+          const [falla, setFalla] = React.useState(false);
+          const src = cuenta.logo || logoBancoAuto(cuenta.nombre);
+          if (src && !falla) return <img src={src} alt="" onError={() => setFalla(true)} className={(tam === 'g' ? 'w-20 h-20 rounded-2xl p-1.5' : 'w-12 h-12 rounded-xl p-1') + ' object-contain bg-white/95'} />;
+          return <span className={tam === 'g' ? 'text-5xl' : 'text-3xl'}>{cuenta.icono}</span>;
+        };
+
         const LogoHeaderMIA = ({ logoCustom, foto, onFoto }) => (
           <div className="flex items-center">
             <button onClick={onFoto} aria-label="Mi foto" className="relative mr-2 shrink-0">
@@ -1548,7 +1568,7 @@
                     <div className="bg-[#16382D] rounded-3xl p-5 w-full max-w-xs border border-[#D4AF37]/40 shadow-2xl space-y-3 text-center" onClick={(e) => e.stopPropagation()}>
                       <h3 className="text-base font-bold text-[#D4AF37]">Logo de {cu.nombre}</h3>
                       <div className="flex justify-center">
-                        {cu.logo ? <img src={cu.logo} alt="" className="w-20 h-20 rounded-2xl object-contain bg-white/95 p-1.5" /> : <span className="text-5xl">{cu.icono}</span>}
+                        <LogoCuenta cuenta={cu} tam="g" />
                       </div>
                       <p className="text-xs text-emerald-200/80">Elige la imagen del logo de tu banco o billetera desde tu dispositivo.</p>
                       <label className="block w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm cursor-pointer">
@@ -1749,7 +1769,7 @@
                         <div key={c.id} className="bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 space-y-3">
                           <div className="flex items-center">
                             <button onClick={() => setModalLogoCuenta(c.id)} aria-label={'Logo de ' + c.nombre} className="shrink-0 w-12 h-12 flex items-center justify-center">
-                              {c.logo ? <img src={c.logo} alt="" className="w-12 h-12 rounded-xl object-contain bg-white/95 p-1" /> : <span className="text-3xl">{c.icono}</span>}
+                              <LogoCuenta cuenta={c} />
                             </button>
                             <div className="ml-3 flex-1">
                               <h4 className="text-base font-bold text-slate-100">{c.nombre}</h4>
