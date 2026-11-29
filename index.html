@@ -1734,16 +1734,16 @@
 
                     <div className="bg-[#16382D] rounded-3xl p-4 shadow-md border border-emerald-900/30 mb-4 space-y-3.5">
                       <div>
+                        <label className="text-[11px] font-bold text-emerald-300 block mb-1">📅 Fecha inicial del saldo inicial:</label>
+                        <input type="date" value={fechaGeneralReg} onChange={(e) => setFechaGeneralReg(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold" />
+                      </div>
+
+                      <div>
                         <label className="text-xs font-bold text-slate-200 block mb-1">{t.tipoOp}</label>
                         <select value={tipoCxUnified} onChange={(e) => setTipoCxUnified(e.target.value)} className="w-full bg-[#112A20] text-emerald-300 font-extrabold rounded-2xl p-3 text-sm outline-none border border-emerald-900/40">
                           <option value="CxC">{t.cxcOption}</option>
                           <option value="CxP">{t.cxpOption}</option>
                         </select>
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-emerald-300 block mb-1">📅 Fecha inicial del saldo inicial:</label>
-                        <input type="date" value={fechaGeneralReg} onChange={(e) => setFechaGeneralReg(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold" />
                       </div>
 
                       {tipoCxUnified === 'CxC' ? (
