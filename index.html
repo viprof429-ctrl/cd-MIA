@@ -1590,6 +1590,38 @@
                     </div>
                     <button onClick={() => setTab('cuentas')} className="w-full mt-3 bg-[#16382D] border border-emerald-900/40 text-emerald-400 font-bold text-sm py-2.5 rounded-2xl hover:bg-[#1B4332] transition">{t.verCuentas}</button>
                     <p className="text-[11px] text-emerald-200/70 text-center mt-2 mb-5">{t.subPatrimonio}</p>
+                    <button onClick={() => setTab('movs')} className="w-full mb-1 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
+                      <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
+                      <span className="text-[#D4AF37] font-bold">›</span>
+                    </button>
+
+                    <h3 className="text-base font-bold text-slate-100 mt-5 mb-2.5">{t.movRecientes}</h3>
+                    {movimientos.length === 0 ? (
+                      <p className="text-center text-slate-400 my-6 italic text-sm">{t.sinMovs}</p>
+                    ) : (
+                      movimientos.slice(0, 5).map((m) => {
+                        const cuentaAsociada = cuentas.find((c) => c.id === m.cuentaId);
+                        const esIngreso = m.tipo === 'Ingreso';
+                        return (
+                          <div key={m.id} className="bg-[#16382D] rounded-2xl p-3.5 my-2 flex justify-between items-center shadow-md border border-emerald-900/30">
+                            <div className="flex-1 pr-2">
+                              <p className="text-sm font-semibold text-slate-200">{m.concepto}</p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">📅 {m.fecha} · {cuentaAsociada?.nombre || 'Cuenta'} · {m.categoria}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className={`text-sm font-extrabold ${esIngreso ? 'text-emerald-400' : 'text-red-400'}`}>{esIngreso ? '+ ' : '- '}{formatoCOP(m.valor, simboloMoneda)}</span>
+                              <button onClick={() => abrirModalEditarMovimiento(m)} className="p-1.5 bg-[#112A20] text-emerald-400 rounded-xl text-xs font-bold border border-emerald-900/40">✏️</button>
+                              <button onClick={() => eliminarMovimiento(m.id)} className="p-1.5 bg-red-950/40 text-red-400 rounded-xl text-xs font-bold border border-red-950/50">🗑️</button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {tab === 'movs' && (
+                  <div>
                     <h3 className="text-base font-bold text-slate-100 mb-3">{t.registrarMov}</h3>
                     <div className="bg-[#16382D] rounded-3xl p-4 shadow-xl border border-emerald-900/30 space-y-3.5">
                       <div>
@@ -1656,29 +1688,6 @@
                       <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
                       <button onClick={guardarMovimiento} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg mt-2 transition">{t.guardarMovBtn}</button>
                     </div>
-
-                    <h3 className="text-base font-bold text-slate-100 mt-5 mb-2.5">{t.movRecientes}</h3>
-                    {movimientos.length === 0 ? (
-                      <p className="text-center text-slate-400 my-6 italic text-sm">{t.sinMovs}</p>
-                    ) : (
-                      movimientos.slice(0, 5).map((m) => {
-                        const cuentaAsociada = cuentas.find((c) => c.id === m.cuentaId);
-                        const esIngreso = m.tipo === 'Ingreso';
-                        return (
-                          <div key={m.id} className="bg-[#16382D] rounded-2xl p-3.5 my-2 flex justify-between items-center shadow-md border border-emerald-900/30">
-                            <div className="flex-1 pr-2">
-                              <p className="text-sm font-semibold text-slate-200">{m.concepto}</p>
-                              <p className="text-[11px] text-slate-400 mt-0.5">📅 {m.fecha} · {cuentaAsociada?.nombre || 'Cuenta'} · {m.categoria}</p>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className={`text-sm font-extrabold ${esIngreso ? 'text-emerald-400' : 'text-red-400'}`}>{esIngreso ? '+ ' : '- '}{formatoCOP(m.valor, simboloMoneda)}</span>
-                              <button onClick={() => abrirModalEditarMovimiento(m)} className="p-1.5 bg-[#112A20] text-emerald-400 rounded-xl text-xs font-bold border border-emerald-900/40">✏️</button>
-                              <button onClick={() => eliminarMovimiento(m.id)} className="p-1.5 bg-red-950/40 text-red-400 rounded-xl text-xs font-bold border border-red-950/50">🗑️</button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
                   </div>
                 )}
 
@@ -1930,6 +1939,7 @@
 
               <div className="absolute bottom-0 left-0 right-0 h-16 bg-[#112A20]/90 backdrop-blur-md flex border-t border-[#D4AF37]/20 shadow-2xl z-40 px-2">
                 <button onClick={() => setTab('inicio')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">🏠</span><span className={`text-[10px] ${tab === 'inicio' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Inicio</span></button>
+                <button onClick={() => setTab('movs')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">💸</span><span className={`text-[10px] ${tab === 'movs' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Ing/Gas</span></button>
                 <button onClick={() => setTab('cuentas')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">🏦</span><span className={`text-[10px] ${tab === 'cuentas' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Cuentas</span></button>
                 <button onClick={() => setTab('deudas')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">📑</span><span className={`text-[10px] ${tab === 'deudas' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>CxC / CxP</span></button>
                 <button onClick={() => setTab('reportes')} className="flex-1 flex flex-col items-center justify-center transition transform active:scale-95"><span className="text-lg">📊</span><span className={`text-[10px] ${tab === 'reportes' ? 'text-[#D4AF37] font-black' : 'text-slate-400'}`}>Reportes</span></button>
