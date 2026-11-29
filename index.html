@@ -178,7 +178,17 @@
           const mComercio = t.match(new RegExp('(?:Comercio|Establecimiento|Lugar|Sitio|Beneficiario|Destino|Detalle|Concepto)\\s*:\\s*(.+?)' + sigEtq, 'i'));
           const comercioEtq = mComercio ? mComercio[1].trim() : '';
           const mTarj = t.match(/(?:\*+\s*|x{3,}\s*|terminad[ao]\s+en\s+|terminacion\s+|final\s+)(\d{4})\b/i);
-          const tarjeta = mTarj ? mTarj[1] : '';
+          let tarjeta = mTarj ? mTarj[1] : '';
+          if (!tarjeta) {
+            const mCta = t.match(/(?:cuenta|cta)(?:\s+(?:de\s+)?(?:ahorros|corriente|destino|nequi|daviplata))?\s*:?\s*(?:no\.?|numero|n[°º])?\s*(?:\*+|x+)?\s*\d*?(\d{4})\b(?!\s*[.,]\d)/i);
+            if (mCta && !/origen/i.test(mCta[0])) tarjeta = mCta[1];
+          }
+          // quien envía o paga (para ingresos)
+          const NOM = "[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}(?:\\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}){0,4}";
+          let pagador = '';
+          const mPag = t.match(new RegExp('(?:^|\\s)(?:Remitente|Ordenante|Pagador|Enviado\\s+por|Envia|Origen|Nombre\\s+del\\s+remitente|De)\\s*:\\s*(' + NOM + ')' + sigEtq, 'i'));
+          if (mPag) pagador = mPag[1];
+          if (!pagador) { const m = t.match(new RegExp('(?:^|[:.]\\s*|\\s)(' + NOM + ')\\s+te\\s+(?:envi[oó]|transfiri[oó]|pag[oó]|consign[oó]|abon[oó]|deposit[oó]|mand[oó])', 'i')); if (m) pagador = m[1].replace(/^(?:nequi|daviplata|bancolombia|davivienda|bbva|nu|hola|ya|mira)\s+/i, ''); }
           // valor: primer monto que no sea saldo o disponible
           let valor = 0, finMonto = 0;
           const reMonto = /(?:\$|COP|COL\$)\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
@@ -196,7 +206,7 @@
           }
           // tipo
           const fuerteGasto = /transferiste|enviaste|pagaste|compraste|compra|retiro|debito|se debit|cargo|giro|avance/.test(n);
-          const ing = /recibiste|recibio|te enviaron|te transfirieron|te consignaron|te pagaron|te abonaron|abono recibido|consignacion|deposito|acredit|ingreso|transferencia recibida|pago recibido|te llego/.test(n);
+          const ing = /recibiste|recibio|te enviaron|te transfirieron|te consignaron|te pagaron|te abonaron|abono recibido|consignacion|deposito|acredit|ingreso|transferencia recibida|pago recibido|te llego|te envio|te transfirio|te pago|te consigno|te abono|te deposit|te mando|abono (?:a|en) (?:tu|su) cuenta|le informa recibio|recibida/.test(n);
           let tipo = '';
           if (ing && !fuerteGasto) tipo = 'Ingreso';
           else if (fuerteGasto) tipo = 'Gasto';
@@ -210,7 +220,7 @@
           let concepto = '', cm;
           while ((cm = reCon.exec(resto)) !== null) {
             if (/^(tu|su|la|el|mi|las|los|un|una|\d|\*)/i.test(cm[1])) continue;
-            concepto = bonitoBanco(cm[1]); if (concepto) break;
+            concepto = bonitoBanco(cm[1]); if (concepto) { if (tipo === 'Ingreso') concepto = 'Pago de ' + concepto; break; }
           }
           if (!concepto) {
             const antes = t.slice(0, Math.max(0, finMonto));
@@ -221,7 +231,8 @@
             const m2 = resto.match(/\bpor\s+(?![$\d])(.+?)(?=\s+(?:el|con|desde|a las|en)\b|[.,;:]|$)/i);
             if (m2) concepto = bonitoBanco(m2[1]);
           }
-          if (comercioEtq) concepto = bonitoBanco(comercioEtq);
+          if (tipo === 'Ingreso' && pagador) concepto = 'Pago de ' + bonitoBanco(pagador);
+          else if (comercioEtq && !(tipo === 'Ingreso' && /^\s*(?:Destino|Beneficiario)/i.test((mComercio || [''])[0]))) concepto = bonitoBanco(comercioEtq);
           // categoría sugerida (nunca las de tercero, porque piden elegir un tercero)
           let categoria = '';
           if (tipo === 'Gasto') {
@@ -246,7 +257,8 @@
             if (/(^|\s)nu(\s|:|$)/.test(n)) claves.push('nu');
             lista.some(c => { const nom = normBanco(c.nombre); return claves.some(k => (k === 'nu' ? /(^|[^a-z])nu([^a-z]|$)/.test(nom) : nom.includes(k))) && poner(c); });
           }
-          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre, tarjeta };
+          if (tipo === 'Ingreso' && !pagador && concepto) pagador = concepto.replace(/^Pago de\s+/i, '');
+          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre, tarjeta, pagador: tipo === 'Ingreso' ? bonitoBanco(pagador) : '' };
         };
 
         const notificar = (titulo, mensaje) => {
@@ -706,7 +718,7 @@
               )}
               {tarjetaPend && (
                 <div className="bg-[#112A20] rounded-2xl p-2.5 mt-1.5 border border-emerald-700/40">
-                  <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta terminada en <b>{tarjetaPend}</b>? La recordaré para la próxima vez.</p>
+                  <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta o cuenta terminada en <b>{tarjetaPend}</b>? La recordaré para la próxima vez.</p>
                   <select defaultValue="" onChange={e => { const c = (cuentas || []).find(x => String(x.id) === e.target.value); if (!c) return; setF('cuentaId', c.id); if (onTarjeta) onTarjeta(c.id, tarjetaPend); setLectura(l => l ? { ...l, cuenta: c.nombre } : l); setTarjetaPend(''); }} className={cls}>
                     <option value="" disabled>Elige la cuenta…</option>
                     {(cuentas || []).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -2037,7 +2049,9 @@
             setFechaMovimiento(r.fecha || fechaHoy());
             setConcepto(r.concepto || '');
             if (r.cuentaId) { setCuentaSeleccionada(r.cuentaId); recordarTarjeta(r.cuentaId, r.tarjeta); }
-            setResumenLectura({ tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, tarjeta: r.tarjeta, tarjetaPend: !!(r.tarjeta && !r.cuentaId), sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
+            const nPag = normBanco(r.pagador).trim();
+            const terc = nPag.length >= 4 ? listaTerceros.find(x => normBanco(x.nombre).trim() === nPag) : null;
+            setResumenLectura({ pagador: r.pagador, tercero: terc ? terc.nombre + (terc.cc ? ' (' + terc.cc + ')' : '') : '', tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, tarjeta: r.tarjeta, tarjetaPend: !!(r.tarjeta && !r.cuentaId), sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
             setTextoPegado('');
             setMostrarPegar(false);
           };
@@ -2326,7 +2340,7 @@
               notificar('Datos incompletos', 'Escribe un concepto y un valor numérico válido.');
               return;
             }
-            const conFactura = tipoMovimiento === 'Gasto' && facturaPend;
+            const conFactura = !!facturaPend;
             setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov, ...(conFactura ? { factura: facturaPend } : {}) }, ...prev]);
             if (facturaPend && !conFactura) borrarFacturaNube(tokenFact, facturaPend.path);
             setFacturaPend(null); setTimeout(recargarFacturas, 400);
@@ -2847,9 +2861,10 @@
                           </div>
                           <p className="text-emerald-100">{resumenLectura.tipo} · {formatoCOP(resumenLectura.valor, simboloMoneda)} · {resumenLectura.fecha}{resumenLectura.cuenta ? ' · ' + resumenLectura.cuenta : ''}</p>
                           {resumenLectura.concepto && <p className="text-emerald-100">Concepto: {resumenLectura.concepto}</p>}
+                          {resumenLectura.tipo === 'Ingreso' && resumenLectura.pagador && <p className="text-emerald-100">Quién pagó: {resumenLectura.pagador}{resumenLectura.tercero ? ' · ya está en tus terceros: ' + resumenLectura.tercero : ''}</p>}
                           {resumenLectura.tarjetaPend && (
                             <div className="bg-[#112A20] rounded-xl p-2 mt-1 border border-emerald-700/40">
-                              <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta terminada en <b>{resumenLectura.tarjeta}</b>? La recordaré para la próxima vez.</p>
+                              <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta o cuenta terminada en <b>{resumenLectura.tarjeta}</b>? La recordaré para la próxima vez.</p>
                               <select defaultValue="" onChange={(e) => { const c = cuentas.find(x => String(x.id) === e.target.value); if (!c) return; setCuentaSeleccionada(c.id); recordarTarjeta(c.id, resumenLectura.tarjeta); setResumenLectura({ ...resumenLectura, cuenta: c.nombre, tarjetaPend: false }); }} className="w-full bg-[#0D211A] text-white rounded-lg p-2 border border-emerald-900/40 text-xs">
                                 <option value="" disabled>Elige la cuenta…</option>
                                 {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -2887,7 +2902,7 @@
                       )}
 
                       <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
-                      {tipoMovimiento === 'Gasto' && categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && (
+                      {categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && categoriaSeleccionada !== 'Abono de Terceros' && categoriaSeleccionada !== 'Préstamo de Terceros' && (
                         <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={facturaPend} setFactura={setFacturaPend} archivos={archivosFact || []} onSubida={recargarFacturas} />
                       )}
                       <button onClick={guardarMovimiento} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg mt-2 transition">{t.guardarMovBtn}</button>
@@ -3165,7 +3180,7 @@
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Editar Movimiento</h3>
                     <input type="text" value={editConcepto} onChange={(e) => setEditConcepto(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     <input type="text" value={editValorDisplay} onChange={(e) => setEditValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold outline-none" />
-                    {editTipo === 'Gasto' && <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={editFactura} setFactura={setEditFactura} archivos={archivosFact || []} diferir={true} onSubida={() => {}} />}
+                    {<AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={editFactura} setFactura={setEditFactura} archivos={archivosFact || []} diferir={true} onSubida={() => {}} />}
                     <div className="flex gap-2">
                       <button onClick={() => { if (editFactura && (!movimientoAEditar || !movimientoAEditar.factura || movimientoAEditar.factura.path !== editFactura.path)) borrarFacturaNube(tokenFact, editFactura.path); setModalEditarMovimiento(false); }} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
                       <button onClick={guardarEdicionMovimiento} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Guardar</button>
