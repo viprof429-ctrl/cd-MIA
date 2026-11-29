@@ -413,6 +413,7 @@
                   cuentasPorCobrar: rawData?.cuentasPorCobrar || rawData?.cuentas_por_cobrar || [],
                   cuentasPorPagar: rawData?.cuentasPorPagar || rawData?.cuentas_por_pagar || [],
                   terceros: rawData?.terceros || [],
+                  vehiculos: rawData?.vehiculos || [],
                   nombre: rawData?.nombre || '',
                   nombreOmitido: !!rawData?.nombreOmitido,
                   foto: rawData?.foto || '',
@@ -546,6 +547,290 @@
           amarillo: { txt: 'text-amber-300', borde: 'border-amber-400/40', punto: '🟡', etq: 'Atención' },
           rojo: { txt: 'text-red-400', borde: 'border-red-500/40', punto: '🔴', etq: 'Alerta' },
           gris: { txt: 'text-slate-400', borde: 'border-slate-500/30', punto: '⚪', etq: 'Sin datos' }
+        };
+
+        // ===== Vehículo (Multimedia): tanqueo, mantenimiento, documentos y gastos =====
+        const numVeh = (s) => {
+          if (typeof s === 'number') return s;
+          s = String(s == null ? '' : s).trim().replace(/\s/g, '');
+          if (!s) return NaN;
+          if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+          else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+          return parseFloat(s);
+        };
+        const diasHasta = (f) => { if (!f) return null; const a = new Date(String(f).slice(0, 10) + 'T00:00:00'); const h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((a - h) / 86400000); };
+        const DOCS_VEH = [
+          { k: 'soat', n: 'SOAT', i: '🛡️' },
+          { k: 'tecno', n: 'Revisión técnico-mecánica', i: '🔧' },
+          { k: 'impuesto', n: 'Impuesto vehicular', i: '🏛️' },
+          { k: 'seguro', n: 'Seguro todo riesgo', i: '📄' },
+          { k: 'licencia', n: 'Licencia de conducción', i: '🪪' }
+        ];
+        const MANT_VEH = [
+          { n: 'Cambio de aceite', km: 5000 }, { n: 'Filtros', km: 10000 }, { n: 'Frenos', km: 20000 },
+          { n: 'Alineación y balanceo', km: 10000 }, { n: 'Llantas', km: 40000 }, { n: 'Batería', km: 0 },
+          { n: 'Correa de repartición', km: 60000 }, { n: 'Otro', km: 0 }
+        ];
+        const GASTOS_VEH = ['Peajes', 'Parqueadero', 'Lavado', 'Multa', 'Repuestos', 'Impuesto', 'Seguro', 'Otro'];
+        const estadoDoc = (f) => {
+          const d = diasHasta(f);
+          if (d === null) return { c: 'gris', t: 'Sin fecha' };
+          if (d < 0) return { c: 'rojo', t: 'Vencido hace ' + (-d) + ' d' };
+          if (d === 0) return { c: 'rojo', t: 'Vence hoy' };
+          if (d <= 30) return { c: 'amarillo', t: 'Vence en ' + d + ' d' };
+          return { c: 'verde', t: 'Vigente · ' + d + ' d' };
+        };
+        const kmActualVeh = (v) => Math.max(Number(v.km) || 0, ...(v.tanqueos || []).map(t => Number(t.km) || 0), ...(v.mantenimientos || []).map(m => Number(m.km) || 0));
+        const estadoMant = (m, kmAct) => {
+          let peor = null; const orden = { verde: 1, amarillo: 2, rojo: 3 };
+          const set = (c, t) => { if (!peor || orden[c] > orden[peor.c]) peor = { c, t }; };
+          if (m.proxKm) { const r = m.proxKm - kmAct; if (r <= 0) set('rojo', 'Pasado por ' + fmtNum(-r) + ' km'); else if (r <= 500) set('amarillo', 'Faltan ' + fmtNum(r) + ' km'); else set('verde', 'Faltan ' + fmtNum(r) + ' km'); }
+          if (m.proxFecha) { const d = diasHasta(m.proxFecha); if (d < 0) set('rojo', 'Vencido hace ' + (-d) + ' d'); else if (d <= 30) set('amarillo', 'En ' + d + ' d'); else set('verde', 'En ' + d + ' d'); }
+          return peor;
+        };
+        const statsTanqueo = (v) => {
+          const ts = (v.tanqueos || []).filter(t => t.km > 0 && t.galones > 0).slice().sort((a, b) => a.km - b.km);
+          const llenos = ts.filter(t => t.lleno);
+          if (llenos.length < 2) return null;
+          const ini = llenos[0], fin = llenos[llenos.length - 1];
+          const tramo = ts.filter(t => t.km > ini.km && t.km <= fin.km);
+          const dist = fin.km - ini.km; const gal = tramo.reduce((a, t) => a + t.galones, 0); const costo = tramo.reduce((a, t) => a + (t.total || 0), 0);
+          if (dist <= 0 || gal <= 0) return null;
+          return { kmGal: dist / gal, costoKm: costo / dist, dist, gal };
+        };
+        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver }) => {
+          const [selId, setSelId] = React.useState(null);
+          const [pest, setPest] = React.useState('resumen');
+          const [editVeh, setEditVeh] = React.useState(null);
+          const [form, setForm] = React.useState({});
+          const hoy = fechaHoy();
+          const veh = vehiculos.find(v => v.id === selId) || vehiculos[0] || null;
+          const cls = 'w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20';
+          const lbl = 'block text-[11px] font-bold text-slate-400 mb-1 mt-2';
+          const money = (n) => formatoCOP(n, simbolo);
+          const upd = (fn) => setVehiculos(prev => prev.map(v => v.id === veh.id ? fn(v) : v));
+          const setF = (k, val) => setForm(f => ({ ...f, [k]: val }));
+          const cambiarPest = (p) => { setPest(p); setForm({ fecha: hoy }); };
+          const borrar = (campo, id) => { if (window.confirm('¿Borrar este registro?')) upd(v => ({ ...v, [campo]: (v[campo] || []).filter(x => x.id !== id) })); };
+
+          const guardarVeh = () => {
+            const e = editVeh; if (!e.nombre.trim()) { notificar('Falta el nombre', 'Ponle un nombre al vehículo, ej. "Mi carro".'); return; }
+            const km = numVeh(e.km);
+            const nuevo = { ...e, nombre: e.nombre.trim(), placa: (e.placa || '').toUpperCase().trim(), km: isNaN(km) ? 0 : km };
+            if (e.id) setVehiculos(prev => prev.map(v => v.id === e.id ? { ...v, ...nuevo } : v));
+            else { const id = Date.now(); setVehiculos(prev => [...prev, { ...nuevo, id, tanqueos: [], mantenimientos: [], gastos: [], docs: {} }]); setSelId(id); }
+            setEditVeh(null);
+          };
+          const borrarVeh = () => { if (window.confirm('¿Borrar este vehículo y todos sus registros?')) { setVehiculos(prev => prev.filter(v => v.id !== editVeh.id)); setSelId(null); setEditVeh(null); } };
+
+          const guardarTanqueo = () => {
+            const km = numVeh(form.km), gal = numVeh(form.galones), tot = numVeh(form.total);
+            if (!(km > 0) || !(gal > 0) || !(tot > 0)) { notificar('Faltan datos', 'Escribe kilometraje, galones y valor total.'); return; }
+            upd(v => ({ ...v, km: Math.max(v.km || 0, km), tanqueos: [{ id: Date.now(), fecha: form.fecha || hoy, km, galones: gal, total: tot, precio: tot / gal, lleno: form.lleno !== false, estacion: (form.estacion || '').trim() }, ...(v.tanqueos || [])] }));
+            setForm({ fecha: hoy });
+          };
+          const guardarMant = () => {
+            const km = numVeh(form.km), costo = numVeh(form.costo);
+            const tipo = form.tipo || MANT_VEH[0].n;
+            if (!(km > 0)) { notificar('Falta el kilometraje', 'Escribe el kilometraje al que lo hiciste.'); return; }
+            let pk = numVeh(form.proxKm); const def = (MANT_VEH.find(m => m.n === tipo) || {}).km;
+            if (isNaN(pk) && def && !form.proxFecha) pk = km + def;
+            upd(v => ({ ...v, km: Math.max(v.km || 0, km), mantenimientos: [{ id: Date.now(), fecha: form.fecha || hoy, km, tipo, costo: isNaN(costo) ? 0 : costo, lugar: (form.lugar || '').trim(), proxKm: isNaN(pk) ? 0 : pk, proxFecha: form.proxFecha || '' }, ...(v.mantenimientos || [])] }));
+            setForm({ fecha: hoy });
+          };
+          const guardarGasto = () => {
+            const val = numVeh(form.valor);
+            if (!(val > 0)) { notificar('Falta el valor', 'Escribe cuánto fue.'); return; }
+            upd(v => ({ ...v, gastos: [{ id: Date.now(), fecha: form.fecha || hoy, tipo: form.tipo || GASTOS_VEH[0], valor: val, nota: (form.nota || '').trim() }, ...(v.gastos || [])] }));
+            setForm({ fecha: hoy });
+          };
+
+          const Chip = ({ c, t }) => { const n = NIVEL[c]; return <span className={'text-[11px] font-bold ' + n.txt}>{n.punto} {t}</span>; };
+
+          if (editVeh) return (
+            <div>
+              <button onClick={() => setEditVeh(null)} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Volver</button>
+              <h3 className="text-lg font-extrabold text-slate-100 mb-1">{editVeh.id ? 'Editar vehículo' : 'Nuevo vehículo'}</h3>
+              <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30">
+                <label className={lbl}>Nombre</label><input className={cls} placeholder='Ej. Mi carro, Moto de Juan' value={editVeh.nombre} onChange={e => setEditVeh({ ...editVeh, nombre: e.target.value })} />
+                <label className={lbl}>Tipo</label>
+                <select className={cls} value={editVeh.tipo} onChange={e => setEditVeh({ ...editVeh, tipo: e.target.value })}><option>Carro</option><option>Moto</option><option>Camioneta</option><option>Otro</option></select>
+                <label className={lbl}>Placa</label><input className={cls} placeholder="ABC123" value={editVeh.placa || ''} onChange={e => setEditVeh({ ...editVeh, placa: e.target.value })} />
+                <div className="grid grid-cols-2 gap-2">
+                  <div><label className={lbl}>Marca y línea</label><input className={cls} placeholder="Mazda 3" value={editVeh.marca || ''} onChange={e => setEditVeh({ ...editVeh, marca: e.target.value })} /></div>
+                  <div><label className={lbl}>Año</label><input className={cls} inputMode="numeric" placeholder="2020" value={editVeh.anio || ''} onChange={e => setEditVeh({ ...editVeh, anio: e.target.value })} /></div>
+                </div>
+                <label className={lbl}>Kilometraje actual</label><input className={cls} inputMode="decimal" placeholder="45.000" value={editVeh.km === 0 ? '' : editVeh.km} onChange={e => setEditVeh({ ...editVeh, km: e.target.value })} />
+                <button onClick={guardarVeh} className="w-full mt-4 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3">Guardar vehículo</button>
+                {editVeh.id && <button onClick={borrarVeh} className="w-full mt-2 text-red-400 text-xs font-bold py-2">Borrar vehículo</button>}
+              </div>
+            </div>
+          );
+
+          if (!veh) return (
+            <div>
+              <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Multimedia</button>
+              <div className="bg-[#16382D] rounded-3xl p-6 border border-emerald-900/30 text-center">
+                <div className="text-5xl mb-2">🚗</div>
+                <h3 className="text-lg font-extrabold text-slate-100">Tu vehículo al día</h3>
+                <p className="text-[13px] text-slate-400 my-2">Lleva el tanqueo, el mantenimiento, el SOAT, la tecno y los gastos de tu carro o moto. MIA te avisa cuando algo esté por vencer.</p>
+                <button onClick={() => setEditVeh({ nombre: '', tipo: 'Carro', placa: '', marca: '', anio: '', km: '' })} className="bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl px-5 py-3 mt-2">+ Agregar mi vehículo</button>
+              </div>
+            </div>
+          );
+
+          const kmAct = kmActualVeh(veh);
+          const tans = veh.tanqueos || [], mants = veh.mantenimientos || [], gas = veh.gastos || [];
+          const mesPref = hoy.slice(0, 7);
+          const delMes = (arr, f) => arr.filter(x => String(x.fecha).slice(0, 7) === mesPref).reduce((a, x) => a + (f(x) || 0), 0);
+          const gMes = { Tanqueo: delMes(tans, x => x.total), Mantenimiento: delMes(mants, x => x.costo), Otros: delMes(gas, x => x.valor) };
+          const totMes = gMes.Tanqueo + gMes.Mantenimiento + gMes.Otros;
+          const st = statsTanqueo(veh);
+          const alertas = [];
+          DOCS_VEH.forEach(d => { const f = (veh.docs || {})[d.k]; if (f) { const e = estadoDoc(f); if (e.c === 'rojo' || e.c === 'amarillo') alertas.push({ c: e.c, t: d.i + ' ' + d.n + ': ' + e.t }); } });
+          const ultPorTipo = {}; mants.slice().sort((a, b) => b.km - a.km).forEach(m => { if (!ultPorTipo[m.tipo]) ultPorTipo[m.tipo] = m; });
+          Object.values(ultPorTipo).forEach(m => { if (m.proxKm || m.proxFecha) { const e = estadoMant(m, kmAct); if (e && (e.c === 'rojo' || e.c === 'amarillo')) alertas.push({ c: e.c, t: '🔧 ' + m.tipo + ': ' + e.t }); } });
+          const PESTS = [['resumen', 'Resumen'], ['tanqueo', 'Tanqueo'], ['mant', 'Mant.'], ['docs', 'Documentos'], ['gastos', 'Gastos']];
+
+          return (
+            <div>
+              <div className="flex justify-between items-center mb-2">
+                <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline">‹ Multimedia</button>
+                <button onClick={() => setEditVeh({ ...veh })} className="text-xs text-emerald-400 font-bold hover:underline">✏️ Editar vehículo</button>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-2">
+                {vehiculos.map(v => (
+                  <button key={v.id} onClick={() => { setSelId(v.id); cambiarPest(pest); }} className={'shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border ' + (v.id === veh.id ? 'bg-[#D4AF37] text-[#0D211A] border-[#D4AF37]' : 'bg-[#16382D] text-slate-300 border-emerald-900/40')}>{v.tipo === 'Moto' ? '🏍️' : '🚗'} {v.nombre}</button>
+                ))}
+                <button onClick={() => setEditVeh({ nombre: '', tipo: 'Carro', placa: '', marca: '', anio: '', km: '' })} className="shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border border-dashed border-emerald-700 text-emerald-300">+ Agregar</button>
+              </div>
+              <div className="bg-gradient-to-br from-[#16382D] to-[#0F2A21] rounded-3xl p-4 border border-emerald-900/30 flex items-center gap-3 mb-3">
+                <div className="text-4xl">{veh.tipo === 'Moto' ? '🏍️' : '🚗'}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-base font-extrabold text-slate-100 truncate">{veh.nombre}</div>
+                  <div className="text-xs text-slate-400 truncate">{[veh.marca, veh.anio].filter(Boolean).join(' · ') || veh.tipo}</div>
+                </div>
+                <div className="text-right">
+                  {veh.placa && <div className="inline-block bg-[#D4AF37] text-[#0D211A] font-extrabold text-sm px-2 py-0.5 rounded-md tracking-wider">{veh.placa}</div>}
+                  <div className="text-[11px] text-slate-400 mt-1">{fmtNum(kmAct)} km</div>
+                </div>
+              </div>
+              <div className="flex gap-1 mb-3">
+                {PESTS.map(([k, n]) => <button key={k} onClick={() => cambiarPest(k)} className={'flex-1 py-2 rounded-xl text-[11px] font-bold ' + (pest === k ? 'bg-emerald-600 text-white' : 'bg-[#16382D] text-slate-300')}>{n}</button>)}
+              </div>
+
+              {pest === 'resumen' && (
+                <div>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30 mb-3">
+                    <div className="text-sm font-extrabold text-slate-100 mb-2">⏰ Pendientes</div>
+                    {alertas.length === 0 ? <p className="text-[13px] text-emerald-300">Todo en orden por ahora 👌</p> : alertas.map((a, i) => <div key={i} className="py-1"><Chip c={a.c} t={a.t} /></div>)}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 mb-3">
+                    <div className="bg-[#16382D] rounded-3xl p-3 border border-emerald-900/30"><div className="text-[11px] text-slate-400">Rendimiento</div><div className="text-xl font-extrabold text-emerald-300">{st ? fmtNum(st.kmGal, 1) : '—'}</div><div className="text-[11px] text-slate-400">km por galón</div></div>
+                    <div className="bg-[#16382D] rounded-3xl p-3 border border-emerald-900/30"><div className="text-[11px] text-slate-400">Costo por km (tanqueo)</div><div className="text-xl font-extrabold text-emerald-300">{st ? money(Math.round(st.costoKm)) : '—'}</div><div className="text-[11px] text-slate-400">promedio</div></div>
+                  </div>
+                  {!st && <p className="text-[11px] text-slate-400 mb-3">Para calcular el rendimiento registra al menos 2 tanqueos con tanque lleno.</p>}
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30">
+                    <div className="text-sm font-extrabold text-slate-100 mb-2">💸 Gasto de este mes</div>
+                    <div className="text-2xl font-extrabold text-[#D4AF37] mb-2">{money(totMes)}</div>
+                    {Object.keys(gMes).map(k => <div key={k} className="flex justify-between text-[13px] py-0.5"><span className="text-slate-300">{k}</span><span className="text-slate-100 font-bold">{money(gMes[k])}</span></div>)}
+                  </div>
+                </div>
+              )}
+
+              {pest === 'tanqueo' && (
+                <div>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30 mb-3">
+                    <label className={lbl}>Fecha</label><input type="date" className={cls} value={form.fecha || hoy} onChange={e => setF('fecha', e.target.value)} />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className={lbl}>Kilometraje</label><input className={cls} inputMode="decimal" placeholder={fmtNum(kmAct)} value={form.km || ''} onChange={e => setF('km', e.target.value)} /></div>
+                      <div><label className={lbl}>Galones</label><input className={cls} inputMode="decimal" placeholder="8,5" value={form.galones || ''} onChange={e => setF('galones', e.target.value)} /></div>
+                    </div>
+                    <label className={lbl}>Valor total pagado</label><input className={cls} inputMode="decimal" placeholder="120.000" value={form.total || ''} onChange={e => setF('total', e.target.value)} />
+                    {numVeh(form.total) > 0 && numVeh(form.galones) > 0 && <p className="text-[11px] text-emerald-300 mt-1">Galón a {money(Math.round(numVeh(form.total) / numVeh(form.galones)))}</p>}
+                    <label className={lbl}>Estación (opcional)</label><input className={cls} placeholder="Terpel, Primax…" value={form.estacion || ''} onChange={e => setF('estacion', e.target.value)} />
+                    <label className="flex items-center gap-2 mt-3 text-[13px] text-slate-200"><input type="checkbox" checked={form.lleno !== false} onChange={e => setF('lleno', e.target.checked)} /> Llené el tanque</label>
+                    <button onClick={guardarTanqueo} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3">Guardar tanqueo</button>
+                  </div>
+                  {tans.length === 0 ? <p className="text-center text-xs text-slate-400">Aún no hay tanqueos.</p> : tans.map(t => (
+                    <div key={t.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] font-bold text-slate-100">{money(t.total)} · {fmtNum(t.galones, 1)} gal</div>
+                        <div className="text-[11px] text-slate-400">{fmtFechaIso(t.fecha)} · {fmtNum(t.km)} km · {money(Math.round(t.precio))}/gal{t.estacion ? ' · ' + t.estacion : ''}{t.lleno ? '' : ' · parcial'}</div>
+                      </div>
+                      <button onClick={() => borrar('tanqueos', t.id)} className="text-slate-500 text-lg px-1">🗑️</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {pest === 'mant' && (
+                <div>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30 mb-3">
+                    <label className={lbl}>Fecha</label><input type="date" className={cls} value={form.fecha || hoy} onChange={e => setF('fecha', e.target.value)} />
+                    <label className={lbl}>Qué le hiciste</label>
+                    <select className={cls} value={form.tipo || MANT_VEH[0].n} onChange={e => setF('tipo', e.target.value)}>{MANT_VEH.map(m => <option key={m.n}>{m.n}</option>)}</select>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className={lbl}>Kilometraje</label><input className={cls} inputMode="decimal" placeholder={fmtNum(kmAct)} value={form.km || ''} onChange={e => setF('km', e.target.value)} /></div>
+                      <div><label className={lbl}>Costo</label><input className={cls} inputMode="decimal" placeholder="150.000" value={form.costo || ''} onChange={e => setF('costo', e.target.value)} /></div>
+                    </div>
+                    <label className={lbl}>Taller (opcional)</label><input className={cls} value={form.lugar || ''} onChange={e => setF('lugar', e.target.value)} />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div><label className={lbl}>Próximo a los (km)</label><input className={cls} inputMode="decimal" placeholder="Automático" value={form.proxKm || ''} onChange={e => setF('proxKm', e.target.value)} /></div>
+                      <div><label className={lbl}>o en la fecha</label><input type="date" className={cls} value={form.proxFecha || ''} onChange={e => setF('proxFecha', e.target.value)} /></div>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1">Si dejas vacío el próximo km, MIA sugiere uno según el tipo (aceite cada 5.000 km, etc.).</p>
+                    <button onClick={guardarMant} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3">Guardar mantenimiento</button>
+                  </div>
+                  {mants.length === 0 ? <p className="text-center text-xs text-slate-400">Aún no hay mantenimientos.</p> : mants.map(m => {
+                    const vig = ultPorTipo[m.tipo] === m && (m.proxKm || m.proxFecha); const e = vig ? estadoMant(m, kmAct) : null;
+                    return (
+                      <div key={m.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[13px] font-bold text-slate-100">{m.tipo}{m.costo ? ' · ' + money(m.costo) : ''}</div>
+                          <div className="text-[11px] text-slate-400">{fmtFechaIso(m.fecha)} · {fmtNum(m.km)} km{m.lugar ? ' · ' + m.lugar : ''}</div>
+                          {(m.proxKm || m.proxFecha) && <div className="text-[11px] text-slate-400">Próximo: {m.proxKm ? fmtNum(m.proxKm) + ' km' : ''}{m.proxKm && m.proxFecha ? ' o ' : ''}{m.proxFecha ? fmtFechaIso(m.proxFecha) : ''}</div>}
+                          {e && <Chip c={e.c} t={e.t} />}
+                        </div>
+                        <button onClick={() => borrar('mantenimientos', m.id)} className="text-slate-500 text-lg px-1">🗑️</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {pest === 'docs' && (
+                <div>
+                  <p className="text-[12px] text-slate-400 mb-2">Pon la fecha de vencimiento de cada documento. MIA te muestra cuáles están por vencer (30 días o menos).</p>
+                  {DOCS_VEH.map(d => { const f = (veh.docs || {})[d.k] || ''; const e = estadoDoc(f); return (
+                    <div key={d.k} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30">
+                      <div className="flex justify-between items-center"><span className="text-[13px] font-bold text-slate-100">{d.i} {d.n}</span><Chip c={e.c} t={e.t} /></div>
+                      <input type="date" className={cls + ' mt-2'} value={f} onChange={ev => { const val = ev.target.value; upd(v => ({ ...v, docs: { ...(v.docs || {}), [d.k]: val } })); }} />
+                    </div>
+                  ); })}
+                </div>
+              )}
+
+              {pest === 'gastos' && (
+                <div>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30 mb-3">
+                    <label className={lbl}>Fecha</label><input type="date" className={cls} value={form.fecha || hoy} onChange={e => setF('fecha', e.target.value)} />
+                    <label className={lbl}>Tipo</label>
+                    <select className={cls} value={form.tipo || GASTOS_VEH[0]} onChange={e => setF('tipo', e.target.value)}>{GASTOS_VEH.map(g => <option key={g}>{g}</option>)}</select>
+                    <label className={lbl}>Valor</label><input className={cls} inputMode="decimal" placeholder="15.000" value={form.valor || ''} onChange={e => setF('valor', e.target.value)} />
+                    <label className={lbl}>Nota (opcional)</label><input className={cls} value={form.nota || ''} onChange={e => setF('nota', e.target.value)} />
+                    <button onClick={guardarGasto} className="w-full mt-3 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl py-3">Guardar gasto</button>
+                  </div>
+                  {gas.length === 0 ? <p className="text-center text-xs text-slate-400">Aún no hay gastos.</p> : gas.map(g => (
+                    <div key={g.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                      <div className="flex-1 min-w-0"><div className="text-[13px] font-bold text-slate-100">{g.tipo} · {money(g.valor)}</div><div className="text-[11px] text-slate-400">{fmtFechaIso(g.fecha)}{g.nota ? ' · ' + g.nota : ''}</div></div>
+                      <button onClick={() => borrar('gastos', g.id)} className="text-slate-500 text-lg px-1">🗑️</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
         };
 
         const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
@@ -750,7 +1035,8 @@
           const [fotoUsuario, setFotoUsuario] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
           const [juegoActual, setJuegoActual] = useState(null);
-          const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores'
+          const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
+          const [vehiculos, setVehiculos] = useState([]);
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
@@ -883,6 +1169,7 @@
                   setCuentasPorCobrar(cloudData.cuentasPorCobrar || []);
                   setCuentasPorPagar(cloudData.cuentasPorPagar || []);
                   setTerceros(cloudData.terceros || []);
+                  setVehiculos(cloudData.vehiculos || []);
                   setNombreUsuario(cloudData.nombre || '');
                   setNombreOmitido(!!cloudData.nombreOmitido);
                   setFotoUsuario(cloudData.foto || '');
@@ -903,10 +1190,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -985,7 +1272,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]);
+            setTerceros([]); setVehiculos([]);
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -1962,6 +2249,11 @@
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Indicadores financieros</span><span className="block text-xs text-slate-400">Tu semáforo financiero, dólar, euro, petróleo, UVR, DTF, usura y más</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
+                        <button onClick={() => setMultiSub('vehiculo')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <span className="text-3xl">🚗</span>
+                          <span className="flex-1"><span className="block text-base font-bold text-slate-100">Vehículo</span><span className="block text-xs text-slate-400">Tanqueo, mantenimiento, SOAT, tecno y gastos de tu carro o moto</span></span>
+                          <span className="text-[#D4AF37] font-bold">›</span>
+                        </button>
                         <button onClick={() => setMultiSub('juegos')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🎮</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Juegos</span><span className="block text-xs text-slate-400">6 juegos para relajarte y aprender de tu plata</span></span>
@@ -1971,6 +2263,9 @@
                     )}
                     {multiSub === 'indicadores' && (
                       <IndicadoresVista token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
+                    )}
+                    {multiSub === 'vehiculo' && (
+                      <VehiculoVista vehiculos={vehiculos} setVehiculos={setVehiculos} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'juegos' && (!juegoActual ? (
                       <div>
