@@ -1535,6 +1535,266 @@
           );
         };
 
+        // ===== Estados financieros: estado de resultados y balance general =====
+        const CAT_ING_FUERA = ['Abono de Terceros', 'Préstamo de Terceros'];
+        const CAT_GAS_FUERA = ['Préstamos a Clientes', 'Pago a Terceros'];
+        const EstadosFinancierosVista = ({ movimientos, cuentas, cxc, cxp, saldoDe, simbolo, onVolver }) => {
+          const [vista, setVista] = React.useState('resultados');
+          const [periodo, setPeriodo] = React.useState('mes');
+          const hoyD = new Date();
+          const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          const [desde, setDesde] = React.useState(ymd(new Date(hoyD.getFullYear(), hoyD.getMonth(), 1)));
+          const [hasta, setHasta] = React.useState(ymd(hoyD));
+          const rango = (() => {
+            const y = hoyD.getFullYear(), m = hoyD.getMonth();
+            if (periodo === 'mes') return [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))];
+            if (periodo === 'mesAnt') return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
+            if (periodo === 'anio') return [y + '-01-01', y + '-12-31'];
+            if (periodo === 'anioAnt') return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
+            return [desde, hasta];
+          })();
+          const NOMBRE_PERIODO = { mes: 'Este mes', mesAnt: 'Mes anterior', anio: 'Este año', anioAnt: 'Año anterior', rango: 'Personalizado' };
+          const delPeriodo = (movimientos || []).filter((m) => !m.transferencia && String(m.fecha || '') >= rango[0] && String(m.fecha || '') <= rango[1]);
+          const agrupar = (tipo, fuera) => {
+            const mapa = {};
+            delPeriodo.filter((m) => m.tipo === tipo && fuera.indexOf(m.categoria) < 0).forEach((m) => { mapa[m.categoria || 'Otros'] = (mapa[m.categoria || 'Otros'] || 0) + (Number(m.valor) || 0); });
+            return Object.keys(mapa).map((k) => ({ cat: k, valor: mapa[k] })).sort((a, b) => b.valor - a.valor);
+          };
+          const ingresos = agrupar('Ingreso', CAT_ING_FUERA);
+          const gastos = agrupar('Gasto', CAT_GAS_FUERA);
+          const totIng = ingresos.reduce((a, x) => a + x.valor, 0);
+          const totGas = gastos.reduce((a, x) => a + x.valor, 0);
+          const utilidad = totIng - totGas;
+          const margen = totIng > 0 ? Math.round(utilidad * 100 / totIng) : null;
+          const suma = (tipo, cats) => delPeriodo.filter((m) => m.tipo === tipo && cats.indexOf(m.categoria) >= 0).reduce((a, m) => a + (Number(m.valor) || 0), 0);
+          const fuera = [
+            ['Cobros de lo que te debían (abonos de terceros)', suma('Ingreso', ['Abono de Terceros'])],
+            ['Préstamos que recibiste', suma('Ingreso', ['Préstamo de Terceros'])],
+            ['Préstamos que otorgaste', suma('Gasto', ['Préstamos a Clientes'])],
+            ['Pagos de lo que debías (pagos a terceros)', suma('Gasto', ['Pago a Terceros'])]
+          ].filter((x) => x[1] > 0);
+          // ---- Balance general (a hoy) ----
+          const activosCta = []; const pasivosCta = [];
+          (cuentas || []).forEach((c) => {
+            const s = saldoDe(c.id);
+            if (c.tipo === 'Crédito' || c.tipo === 'Tarjeta de crédito') { if (s < 0) pasivosCta.push({ n: c.nombre + ' (' + c.tipo.toLowerCase() + ')', v: -s }); else if (s > 0) activosCta.push({ n: c.nombre + ' (saldo a favor)', v: s }); }
+            else if (s < 0) pasivosCta.push({ n: c.nombre + ' (sobregiro)', v: -s });
+            else activosCta.push({ n: c.nombre, v: s });
+          });
+          const porCobrar = (cxc || []).reduce((a, x) => a + (Number(x.saldoPendiente) || 0), 0);
+          const porPagar = (cxp || []).reduce((a, x) => a + (Number(x.saldoPendiente) || 0), 0);
+          const totEfectivo = activosCta.reduce((a, x) => a + x.v, 0);
+          const totActivos = totEfectivo + porCobrar;
+          const totDeudaCta = pasivosCta.reduce((a, x) => a + x.v, 0);
+          const totPasivos = totDeudaCta + porPagar;
+          const patrimonio = totActivos - totPasivos;
+          const f = (v) => formatoCOP(v, simbolo);
+          const Fila = ({ n, v, neg, fuerte, sub }) => (
+            <div className={'flex justify-between items-baseline gap-3 py-1.5 ' + (fuerte ? 'border-t border-emerald-800/60 mt-1 pt-2' : '')}>
+              <span className={(fuerte ? 'font-extrabold text-slate-100 text-[13px]' : sub ? 'text-[11px] text-slate-400 pl-3' : 'text-[12px] text-slate-200')}>{n}</span>
+              <span className={'shrink-0 ' + (fuerte ? 'font-extrabold text-[14px] ' : 'text-[12px] font-bold ') + (neg ? 'text-red-300' : 'text-emerald-300')}>{neg && v ? '-' : ''}{f(v)}</span>
+            </div>
+          );
+          const csvDescarga = () => {
+            const L = [];
+            if (vista === 'resultados') {
+              L.push('Estado de resultados,' + NOMBRE_PERIODO[periodo] + ' (' + rango[0] + ' a ' + rango[1] + ')', 'INGRESOS,');
+              ingresos.forEach((x) => L.push('"' + x.cat + '",' + x.valor)); L.push('Total ingresos,' + totIng, 'GASTOS,');
+              gastos.forEach((x) => L.push('"' + x.cat + '",' + x.valor)); L.push('Total gastos,' + totGas, 'UTILIDAD (PERDIDA),' + utilidad);
+            } else {
+              L.push('Balance general,al ' + ymd(hoyD), 'ACTIVOS,');
+              activosCta.forEach((x) => L.push('"' + x.n + '",' + x.v)); L.push('Cuentas por cobrar,' + porCobrar, 'Total activos,' + totActivos, 'PASIVOS,');
+              pasivosCta.forEach((x) => L.push('"' + x.n + '",' + x.v)); L.push('Cuentas por pagar,' + porPagar, 'Total pasivos,' + totPasivos, 'PATRIMONIO,' + patrimonio);
+            }
+            const blob = new Blob(['﻿' + L.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (vista === 'resultados' ? 'estado_de_resultados_' : 'balance_general_') + ymd(hoyD) + '.csv';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          };
+          const pdfDescarga = () => {
+            const tr = (n, v, b, neg) => '<tr' + (b ? ' style="font-weight:bold;background:#eef5f1"' : '') + '><td>' + n + '</td><td style="text-align:right">' + (neg && v ? '-' : '') + f(v) + '</td></tr>';
+            let cuerpo = '';
+            if (vista === 'resultados') {
+              cuerpo = '<h2>Estado de resultados</h2><p>' + NOMBRE_PERIODO[periodo] + ': ' + rango[0] + ' a ' + rango[1] + '</p><table><tr><th colspan="2">Ingresos</th></tr>' + ingresos.map((x) => tr(x.cat, x.valor)).join('') + tr('Total ingresos', totIng, true) +
+                '<tr><th colspan="2">Gastos</th></tr>' + gastos.map((x) => tr(x.cat, x.valor)).join('') + tr('Total gastos', totGas, true) + tr(utilidad >= 0 ? 'UTILIDAD DEL PERIODO' : 'PERDIDA DEL PERIODO', Math.abs(utilidad), true, utilidad < 0) + '</table>';
+            } else {
+              cuerpo = '<h2>Balance general</h2><p>Al ' + ymd(hoyD) + '</p><table><tr><th colspan="2">Activos</th></tr>' + activosCta.map((x) => tr(x.n, x.v)).join('') + tr('Cuentas por cobrar', porCobrar) + tr('Total activos', totActivos, true) +
+                '<tr><th colspan="2">Pasivos</th></tr>' + pasivosCta.map((x) => tr(x.n, x.v)).join('') + tr('Cuentas por pagar', porPagar) + tr('Total pasivos', totPasivos, true) + '<tr><th colspan="2">Patrimonio</th></tr>' + tr('Patrimonio (activos - pasivos)', Math.abs(patrimonio), true, patrimonio < 0) + '</table>';
+            }
+            const html = '<html><head><meta charset="UTF-8"><title>MIA - Estados financieros</title><style>body{font-family:Arial,sans-serif;padding:20px;color:#1B4332}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#205B43;color:#fff;text-align:left}</style></head><body><h3>MIA - Mi Inteligencia de Ahorro</h3>' + cuerpo + '<p style="font-size:11px;color:#666">Informe personal generado por MIA con los datos que registraste. No es un documento contable oficial.</p></body></html>';
+            window.open(URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' })), '_blank');
+          };
+          return (
+            <div>
+              <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Reportes</button>
+              <h3 className="text-lg font-extrabold text-slate-100 mb-3">📈 Estados financieros</h3>
+              <div className="flex gap-2 mb-3">
+                <button onClick={() => setVista('resultados')} className={'flex-1 py-2.5 rounded-2xl font-bold text-xs ' + (vista === 'resultados' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#16382D] text-slate-300 border border-emerald-900/40')}>Estado de resultados</button>
+                <button onClick={() => setVista('balance')} className={'flex-1 py-2.5 rounded-2xl font-bold text-xs ' + (vista === 'balance' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#16382D] text-slate-300 border border-emerald-900/40')}>Balance general</button>
+              </div>
+              {vista === 'resultados' ? (
+                <div>
+                  <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold mb-2">
+                    {Object.keys(NOMBRE_PERIODO).map((k) => <option key={k} value={k}>{NOMBRE_PERIODO[k]}</option>)}
+                  </select>
+                  {periodo === 'rango' && (
+                    <div className="flex gap-2 mb-2">
+                      <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" />
+                      <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" />
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-400 mb-2">Del {rango[0]} al {rango[1]}</p>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30">
+                    <h4 className="text-xs font-extrabold text-[#D4AF37] mb-1">INGRESOS</h4>
+                    {ingresos.length === 0 && <p className="text-[11px] text-slate-400 py-1">Sin ingresos en este periodo.</p>}
+                    {ingresos.map((x) => <Fila key={x.cat} n={x.cat} v={x.valor} />)}
+                    <Fila n="Total ingresos" v={totIng} fuerte />
+                    <h4 className="text-xs font-extrabold text-[#D4AF37] mt-4 mb-1">GASTOS</h4>
+                    {gastos.length === 0 && <p className="text-[11px] text-slate-400 py-1">Sin gastos en este periodo.</p>}
+                    {gastos.map((x) => <Fila key={x.cat} n={x.cat + (totIng > 0 ? ' · ' + Math.round(x.valor * 100 / totIng) + '%' : '')} v={x.valor} neg />)}
+                    <Fila n="Total gastos" v={totGas} neg fuerte />
+                    <div className={'mt-3 rounded-2xl p-3 flex justify-between items-center ' + (utilidad >= 0 ? 'bg-emerald-900/40 border border-emerald-500/40' : 'bg-red-950/40 border border-red-500/40')}>
+                      <span className="text-sm font-extrabold text-slate-100">{utilidad >= 0 ? 'UTILIDAD DEL PERIODO' : 'PÉRDIDA DEL PERIODO'}</span>
+                      <span className={'text-base font-extrabold ' + (utilidad >= 0 ? 'text-emerald-300' : 'text-red-300')}>{utilidad < 0 ? '-' : ''}{f(Math.abs(utilidad))}</span>
+                    </div>
+                    {margen !== null && <p className="text-[11px] text-slate-300 mt-2">{utilidad >= 0 ? 'De cada $100 que ingresaron, te quedaron $' + margen + '.' : 'Gastaste más de lo que ingresó en este periodo.'}</p>}
+                  </div>
+                  {fuera.length > 0 && (
+                    <div className="mt-3 bg-[#112A20] rounded-2xl p-3 border border-emerald-900/30">
+                      <p className="text-[11px] font-bold text-slate-300 mb-1">No cuentan en el resultado (son deudas o préstamos, no ingresos ni gastos):</p>
+                      {fuera.map((x) => <Fila key={x[0]} n={x[0]} v={x[1]} sub />)}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <p className="text-[11px] text-slate-400 mb-2">Al día de hoy, {ymd(hoyD)}</p>
+                  <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30">
+                    <h4 className="text-xs font-extrabold text-[#D4AF37] mb-1">ACTIVOS (lo que tienes)</h4>
+                    {activosCta.map((x) => <Fila key={x.n} n={x.n} v={x.v} />)}
+                    <Fila n="Cuentas por cobrar (lo que te deben)" v={porCobrar} />
+                    <Fila n="Total activos" v={totActivos} fuerte />
+                    <h4 className="text-xs font-extrabold text-[#D4AF37] mt-4 mb-1">PASIVOS (lo que debes)</h4>
+                    {pasivosCta.length === 0 && <p className="text-[11px] text-slate-400 py-1">Sin créditos ni tarjetas con deuda.</p>}
+                    {pasivosCta.map((x) => <Fila key={x.n} n={x.n} v={x.v} neg />)}
+                    <Fila n="Cuentas por pagar (a terceros)" v={porPagar} neg />
+                    <Fila n="Total pasivos" v={totPasivos} neg fuerte />
+                    <div className={'mt-3 rounded-2xl p-3 flex justify-between items-center ' + (patrimonio >= 0 ? 'bg-emerald-900/40 border border-emerald-500/40' : 'bg-red-950/40 border border-red-500/40')}>
+                      <span className="text-sm font-extrabold text-slate-100">PATRIMONIO</span>
+                      <span className={'text-base font-extrabold ' + (patrimonio >= 0 ? 'text-emerald-300' : 'text-red-300')}>{patrimonio < 0 ? '-' : ''}{f(Math.abs(patrimonio))}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-300 mt-2">Activos {f(totActivos)} = Pasivos {f(totPasivos)} + Patrimonio {f(patrimonio)}</p>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-2">Este patrimonio incluye lo que te deben y lo que debes a terceros; por eso puede ser distinto al de Inicio, que solo suma tus cuentas.</p>
+                </div>
+              )}
+              <div className="flex gap-2 mt-4">
+                <button onClick={pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
+                <button onClick={csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-3">Informe personal con los datos que registras en MIA. No es un documento contable oficial.</p>
+            </div>
+          );
+        };
+
+        // ===== Reporte: movimientos de una cuenta o banco en un rango de fechas =====
+        const MovimientosCuentaVista = ({ movimientos, cuentas, simbolo, onVolver }) => {
+          const hoyD = new Date();
+          const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          const [cuentaId, setCuentaId] = React.useState((cuentas && cuentas[0] && cuentas[0].id) || 'todas');
+          const [periodo, setPeriodo] = React.useState('mes');
+          const [desde, setDesde] = React.useState(ymd(new Date(hoyD.getFullYear(), hoyD.getMonth(), 1)));
+          const [hasta, setHasta] = React.useState(ymd(hoyD));
+          const [filtro, setFiltro] = React.useState('todos');
+          const y = hoyD.getFullYear(), m = hoyD.getMonth();
+          const rango = periodo === 'mes' ? [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))]
+            : periodo === 'mesAnt' ? [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))]
+            : periodo === 'anio' ? [y + '-01-01', y + '-12-31'] : [desde, hasta];
+          const NOMBRES = { mes: 'Este mes', mesAnt: 'Mes anterior', anio: 'Este año', rango: 'Rango de fechas' };
+          const todas = cuentaId === 'todas';
+          const cta = todas ? null : (cuentas || []).find((c) => c.id === cuentaId);
+          const pas = !!cta && (cta.tipo === 'Crédito' || cta.tipo === 'Tarjeta de crédito');
+          const deCuenta = (movimientos || []).filter((x) => todas || x.cuentaId === cuentaId);
+          const val = (x) => Number(x.valor) || 0;
+          const neto = (x) => (x.tipo === 'Ingreso' ? val(x) : -val(x));
+          const base = todas ? (cuentas || []).reduce((a, c) => a + (Number(c.saldoInicial) || 0), 0) : (Number(cta && cta.saldoInicial) || 0);
+          const antes = deCuenta.filter((x) => String(x.fecha || '') < rango[0]).reduce((a, x) => a + neto(x), 0);
+          const saldoIni = base + antes;
+          const orden = deCuenta.filter((x) => String(x.fecha || '') >= rango[0] && String(x.fecha || '') <= rango[1]).sort((a, b) => (String(a.fecha) === String(b.fecha) ? a.id - b.id : (String(a.fecha) < String(b.fecha) ? -1 : 1)));
+          let acum = saldoIni;
+          const filas = orden.map((x) => { acum += neto(x); return { x, saldo: acum }; });
+          const entradas = orden.filter((x) => x.tipo === 'Ingreso').reduce((a, x) => a + val(x), 0);
+          const salidas = orden.filter((x) => x.tipo === 'Gasto').reduce((a, x) => a + val(x), 0);
+          const saldoFin = saldoIni + entradas - salidas;
+          const visibles = filas.filter((r) => filtro === 'todos' || (filtro === 'entradas' ? r.x.tipo === 'Ingreso' : r.x.tipo === 'Gasto'));
+          const nombreCta = (id) => { const c = (cuentas || []).find((q) => q.id === id); return c ? c.nombre : ''; };
+          const f = (v) => formatoCOP(v, simbolo);
+          const etqEntrada = pas ? 'Pagos y abonos' : 'Entradas', etqSalida = pas ? 'Compras y cargos' : 'Salidas', etqSaldo = pas ? 'Deuda' : 'Saldo';
+          const sv = (v) => (pas ? Math.abs(v) : v);
+          const titulo = (todas ? 'Todas las cuentas' : (cta ? cta.nombre : '')) + ' · ' + rango[0] + ' a ' + rango[1];
+          const csvDescarga = () => {
+            const L = ['Movimientos de cuenta,"' + titulo + '"', 'Fecha,Cuenta,Concepto,Categoria,Entrada,Salida' + (todas ? '' : ',' + etqSaldo), 'Saldo inicial,,,,,' + (todas ? '' : ',') + sv(saldoIni)];
+            filas.forEach((r) => L.push([r.x.fecha, '"' + nombreCta(r.x.cuentaId) + '"', '"' + String(r.x.concepto || '').replace(/"/g, '""') + '"', '"' + (r.x.categoria || '') + '"', r.x.tipo === 'Ingreso' ? val(r.x) : '', r.x.tipo === 'Gasto' ? val(r.x) : '', todas ? null : sv(r.saldo)].filter((q) => q !== null).join(',')));
+            L.push('Total ' + etqEntrada + ',,,,' + entradas, 'Total ' + etqSalida + ',,,,,' + salidas, 'Saldo final,,,,,' + (todas ? '' : ',') + sv(saldoFin));
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + L.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = 'movimientos_cuenta_' + ymd(hoyD) + '.csv';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          };
+          const pdfDescarga = () => {
+            const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+            const html = '<html><head><meta charset="UTF-8"><title>MIA - Movimientos de cuenta</title><style>body{font-family:Arial,sans-serif;padding:20px;color:#1B4332}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #ddd;padding:6px;font-size:12px}th{background:#205B43;color:#fff;text-align:left}td.n{text-align:right}</style></head><body><h3>MIA - Movimientos de cuenta</h3><p>' + esc(titulo) + '</p><p>Saldo inicial: <b>' + f(sv(saldoIni)) + '</b> &nbsp; ' + etqEntrada + ': <b>' + f(entradas) + '</b> &nbsp; ' + etqSalida + ': <b>' + f(salidas) + '</b> &nbsp; Saldo final: <b>' + f(sv(saldoFin)) + '</b></p><table><tr><th>Fecha</th>' + (todas ? '<th>Cuenta</th>' : '') + '<th>Concepto</th><th>Entrada</th><th>Salida</th>' + (todas ? '' : '<th>' + etqSaldo + '</th>') + '</tr>' +
+              filas.map((r) => '<tr><td>' + esc(r.x.fecha) + '</td>' + (todas ? '<td>' + esc(nombreCta(r.x.cuentaId)) + '</td>' : '') + '<td>' + esc(r.x.concepto) + '</td><td class="n">' + (r.x.tipo === 'Ingreso' ? f(val(r.x)) : '') + '</td><td class="n">' + (r.x.tipo === 'Gasto' ? f(val(r.x)) : '') + '</td>' + (todas ? '' : '<td class="n">' + f(sv(r.saldo)) + '</td>') + '</tr>').join('') + '</table><p style="font-size:11px;color:#666">Informe personal generado por MIA con los datos que registraste. No reemplaza el extracto oficial de tu banco.</p></body></html>';
+            window.open(URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' })), '_blank');
+          };
+          return (
+            <div>
+              <button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline mb-2">‹ Reportes</button>
+              <h3 className="text-lg font-extrabold text-slate-100 mb-3">🏦 Movimientos de cuentas</h3>
+              <select value={cuentaId} onChange={(e) => setCuentaId(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold mb-2">
+                {(cuentas || []).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                <option value="todas">Todas las cuentas</option>
+              </select>
+              <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold mb-2">
+                {Object.keys(NOMBRES).map((k) => <option key={k} value={k}>{NOMBRES[k]}</option>)}
+              </select>
+              {periodo === 'rango' && (
+                <div className="flex gap-2 mb-2">
+                  <div className="flex-1"><label className="text-[10px] text-slate-400">Desde</label><input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" /></div>
+                  <div className="flex-1"><label className="text-[10px] text-slate-400">Hasta</label><input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" /></div>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-400 mb-2">Del {rango[0]} al {rango[1]}</p>
+              <div className="bg-[#16382D] rounded-3xl p-4 border border-emerald-900/30 mb-3">
+                <div className="flex justify-between text-[12px] py-1"><span className="text-slate-300">{pas ? 'Deuda al inicio' : 'Saldo al inicio'}</span><b className="text-slate-100">{f(sv(saldoIni))}</b></div>
+                <div className="flex justify-between text-[12px] py-1"><span className="text-slate-300">+ {etqEntrada}</span><b className="text-emerald-300">{f(entradas)}</b></div>
+                <div className="flex justify-between text-[12px] py-1"><span className="text-slate-300">− {etqSalida}</span><b className="text-red-300">{f(salidas)}</b></div>
+                <div className="flex justify-between text-[13px] pt-2 mt-1 border-t border-emerald-800/60"><span className="font-extrabold text-slate-100">{pas ? 'Deuda al final' : 'Saldo al final'}</span><b className={'text-[15px] ' + (!pas && saldoFin < 0 ? 'text-red-300' : 'text-[#D4AF37]')}>{f(sv(saldoFin))}</b></div>
+              </div>
+              <div className="flex gap-2 mb-2">
+                {[['todos', 'Todos'], ['entradas', etqEntrada], ['salidas', etqSalida]].map((q) => (
+                  <button key={q[0]} onClick={() => setFiltro(q[0])} className={'flex-1 py-2 rounded-xl text-[11px] font-bold ' + (filtro === q[0] ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#16382D] text-slate-300 border border-emerald-900/40')}>{q[1]}</button>
+                ))}
+              </div>
+              {visibles.length === 0 && <p className="text-center text-xs text-slate-400 my-6">No hay movimientos en este periodo.</p>}
+              {visibles.map((r) => (
+                <div key={r.x.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-bold text-slate-100 truncate">{r.x.concepto || r.x.categoria}</div>
+                    <div className="text-[11px] text-slate-400">{r.x.fecha}{todas ? ' · ' + nombreCta(r.x.cuentaId) : ''} · {r.x.categoria}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className={'text-[13px] font-extrabold ' + (r.x.tipo === 'Ingreso' ? 'text-emerald-300' : 'text-red-300')}>{r.x.tipo === 'Ingreso' ? '+' : '-'}{f(val(r.x))}</div>
+                    {!todas && <div className="text-[10px] text-slate-400">{etqSaldo}: {f(sv(r.saldo))}</div>}
+                  </div>
+                </div>
+              ))}
+              <div className="flex gap-2 mt-4">
+                <button onClick={pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
+                <button onClick={csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-3">Informe personal con lo que registras en MIA; no reemplaza el extracto oficial de tu banco.</p>
+            </div>
+          );
+        };
+
         const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
           const [pestana, setPestana] = React.useState('mios');
           const [items, setItems] = React.useState(null);
@@ -2273,6 +2533,8 @@
           const [editCtaTipo, setEditCtaTipo] = useState('Ahorros');
           const [editCtaDia, setEditCtaDia] = useState('');
           const [pagoModal, setPagoModal] = useState(null);
+          const [verEstados, setVerEstados] = useState(false);
+          const [verMovCuenta, setVerMovCuenta] = useState(false);
           const [pagoMonto, setPagoMonto] = useState('');
           const [pagoInteres, setPagoInteres] = useState('');
           const [pagoOrigen, setPagoOrigen] = useState('');
@@ -3222,12 +3484,24 @@
                   </div>
                 )}
 
-                {tab === 'reportes' && (
+                {tab === 'reportes' && verEstados && !verMovCuenta && (
+                  <EstadosFinancierosVista movimientos={movimientos} cuentas={cuentas} cxc={cuentasPorCobrar} cxp={cuentasPorPagar} saldoDe={obtenerSaldoCuenta} simbolo={simboloMoneda} onVolver={() => setVerEstados(false)} />
+                )}
+                {tab === 'reportes' && verMovCuenta && (
+                  <MovimientosCuentaVista movimientos={movimientos} cuentas={cuentas} simbolo={simboloMoneda} onVolver={() => setVerMovCuenta(false)} />
+                )}
+                {tab === 'reportes' && !verEstados && !verMovCuenta && (
                   <div>
                     <div className="flex justify-between items-center mb-3">
                       <h3 className="text-base font-bold text-slate-100">{t.reportesTitulo}</h3>
                       <button onClick={() => setTab('inicio')} className="text-xs text-emerald-400 font-bold hover:underline">‹ Inicio</button>
                     </div>
+                    <button onClick={() => setVerMovCuenta(true)} className="w-full mb-3 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                      <span className="flex items-center gap-3"><span className="text-2xl">🏦</span><span><span className="block text-sm font-extrabold text-slate-100">Movimientos de cuentas</span><span className="block text-[11px] text-slate-400">Escoge un banco o cuenta y un rango de fechas: mira sus entradas, salidas y saldo</span></span></span>
+                    </button>
+                    <button onClick={() => setVerEstados(true)} className="w-full mb-4 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                      <span className="flex items-center gap-3"><span className="text-2xl">📈</span><span><span className="block text-sm font-extrabold text-slate-100">Estados financieros</span><span className="block text-[11px] text-slate-400">Estado de resultados (ingresos, gastos y utilidad) y balance general (activos, pasivos y patrimonio)</span></span></span>
+                    </button>
 
                     <div className="bg-[#16382D] rounded-3xl p-4 shadow-md border border-emerald-900/30 mb-4 space-y-3.5">
                       <h4 className="text-xs font-bold text-slate-200">📑 Reporte Avanzado de Cartera (Cruce por NIT/CC)</h4>
