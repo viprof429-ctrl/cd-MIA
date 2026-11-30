@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-11-30.6">
+    <meta name="mia-version" content="2026-11-30.7">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -113,7 +113,7 @@
           { id: '3', nombre: 'Nequi', tipo: 'Billetera', saldoInicial: 0, fechaSaldoInicial: fechaHoy(), icono: '📱' },
         ];
 
-        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Intereses y comisiones', 'Otros Gastos'];
+        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Pago tarjeta de crédito', 'Pago crédito', 'Intereses y comisiones', 'Otros Gastos'];
         const CATEGORIAS_INGRESO_BASE = ['Salario / Nómina', 'Ventas / Negocio', 'Abono de Terceros', 'Préstamo de Terceros', 'Otros Ingresos'];
 
         const formatoCOP = (valor, monedaSimbolo = '$') => {
@@ -258,7 +258,32 @@
             lista.some(c => { const nom = normBanco(c.nombre); return claves.some(k => (k === 'nu' ? /(^|[^a-z])nu([^a-z]|$)/.test(nom) : nom.includes(k))) && poner(c); });
           }
           if (tipo === 'Ingreso' && !pagador && concepto) pagador = concepto.replace(/^Pago de\s+/i, '');
-          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre, tarjeta, pagador: tipo === 'Ingreso' ? bonitoBanco(pagador) : '' };
+          // pago de tarjeta de crédito o de crédito: capital e intereses
+          let pasivoId = '', capital = 0, interes = 0;
+          const esPagoTC = /pago (de |a |para )?(la |tu |su )?(tarjeta|tc\b|t\.c)|pagaste (tu |la |su )?tarjeta|abono (a |de )?(la |tu )?tarjeta|pago tarjeta/.test(n);
+          const esPagoCr = /pago (de |a )?(la |tu )?(cuota|credito|obligacion|prestamo)|cuota (de )?(tu |del |de su )?(credito|prestamo|obligacion)|abono (a )?(la |tu )?(obligacion|credito|prestamo)/.test(n);
+          if (tipo !== 'Ingreso' && (esPagoTC || esPagoCr)) {
+            tipo = 'Gasto';
+            categoria = esPagoTC ? 'Pago tarjeta de crédito' : 'Pago crédito';
+            const tiposOk = esPagoTC ? ['Tarjeta de crédito', 'Crédito rotativo'] : ['Crédito'];
+            const pasivos = lista.filter(c => !c.archivada && tiposOk.indexOf(c.tipo) >= 0);
+            const actual = lista.find(c => String(c.id) === String(cuentaId));
+            if (actual && esPasivo(actual)) { if (tiposOk.indexOf(actual.tipo) >= 0) pasivoId = actual.id; cuentaId = ''; cuentaNombre = ''; }
+            if (!pasivoId && tarjeta) { const c = pasivos.find(x => (x.tarjetas || []).indexOf(tarjeta) >= 0); if (c) pasivoId = c.id; }
+            if (!pasivoId) { const c = pasivos.find(x => { const nom = normBanco(x.nombre).trim(); return nom.length >= 4 && n.includes(nom); }); if (c) pasivoId = c.id; }
+            if (!pasivoId && pasivos.length === 1) pasivoId = pasivos[0].id;
+            if (!cuentaId) {
+              const claves = LOGOS_BANCOS.map(x => x[0]).concat(['nubank']).filter(k => n.includes(k));
+              const orig = lista.find(c => !esPasivo(c) && !c.archivada && (((c.tarjetas || []).indexOf(tarjeta) >= 0 && tarjeta) || (normBanco(c.nombre).trim().length >= 4 && n.includes(normBanco(c.nombre).trim())) || claves.some(k => normBanco(c.nombre).includes(k))));
+              if (orig) { cuentaId = orig.id; cuentaNombre = orig.nombre; }
+            }
+            const mCap = t.match(/capital\D{0,20}\$?\s*(\d[\d.,]*)/i); const mInt = t.match(/inter[eé]s(?:es)?\D{0,20}\$?\s*(\d[\d.,]*)/i);
+            if (mCap) capital = parseMontoBanco(mCap[1]);
+            if (mInt) interes = parseMontoBanco(mInt[1]);
+            if (!capital && !interes) capital = valor;
+            if (!concepto) concepto = '';
+          }
+          return { valor, tipo, fecha: parseFechaBanco(t), concepto, categoria, cuentaId, cuentaNombre, tarjeta, pagador: tipo === 'Ingreso' ? bonitoBanco(pagador) : '', pasivoId, capital, interes };
         };
 
         const notificar = (titulo, mensaje) => {
@@ -2710,6 +2735,10 @@
           const [textoPegado, setTextoPegado] = useState('');
           const [resumenLectura, setResumenLectura] = useState(null);
           const [facturaPend, setFacturaPend] = useState(null);
+          const [movPasivoId, setMovPasivoId] = useState('');
+          const [movCapital, setMovCapital] = useState('');
+          const [movInteres, setMovInteres] = useState('');
+          const [toastMov, setToastMov] = useState(null);
           const [archivosFact, setArchivosFact] = useState(null);
           const [verFacturas, setVerFacturas] = useState(false);
           const [visorFact, setVisorFact] = useState(null);
@@ -2720,6 +2749,16 @@
           const inicioMesISO = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01'; })();
           const soloVer = (que) => () => { pedirOro(que + ' En MIA Gratis solo puedes verlo.'); };
           const LIM_CUENTAS_GRATIS = 3, LIM_CARTERA_GRATIS = 3, JUEGOS_GRATIS = ['trivia', 'gastoingreso'];
+          const CAT_DEUDA = ['Pago tarjeta de crédito', 'Pago crédito'];
+          const esCatDeuda = tipoMovimiento === 'Gasto' && CAT_DEUDA.includes(categoriaSeleccionada);
+          const tiposPasivoDeCat = categoriaSeleccionada === 'Pago crédito' ? ['Crédito'] : ['Tarjeta de crédito', 'Crédito rotativo'];
+          const avisarGuardado = (titulo, detalle) => { const id = Date.now(); setToastMov({ id, titulo, detalle }); setTimeout(() => setToastMov((t) => (t && t.id === id ? null : t)), 4000); };
+          const limpiarFormMov = () => {
+            setConcepto(''); setValorDisplay(''); setTerceroCC(''); setTerceroNombre(''); setBuscaTercero(''); setBuscaAbierta(false); setModoTercero(null);
+            setResumenLectura(null); setTextoPegado(''); setMostrarPegar(false); setMovCapital(''); setMovInteres(''); setMovPasivoId('');
+            setFacturaPend(null); setFechaMovimiento(fechaHoy());
+            setCategoriaSeleccionada((tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso)[0]);
+          };
           const planFact = acceso ? (acceso.tipo === 'vencida' ? 'gratis' : acceso.tipo) : 'completo';
           const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
           const recargarFacturas = () => { if (tokenFact && uidFact) listarFacturas(tokenFact, uidFact).then(setArchivosFact).catch(() => {}); };
@@ -2830,10 +2869,20 @@
             setValorDisplay(formatearInputEnVivo(String(r.valor)));
             setFechaMovimiento(r.fecha || fechaHoy());
             setConcepto(r.concepto || '');
-            if (r.cuentaId) { setCuentaSeleccionada(r.cuentaId); recordarTarjeta(r.cuentaId, r.tarjeta); }
+            const esDeudaLeida = tipo === 'Gasto' && CAT_DEUDA.includes(r.categoria);
+            if (esDeudaLeida) {
+              setMovPasivoId(r.pasivoId || '');
+              setMovCapital(r.capital ? formatearInputEnVivo(String(r.capital)) : '');
+              setMovInteres(r.interes ? formatearInputEnVivo(String(r.interes)) : '');
+              if (r.cuentaId) setCuentaSeleccionada(r.cuentaId);
+              if (r.pasivoId && r.tarjeta) recordarTarjeta(r.pasivoId, r.tarjeta);
+            } else {
+              setMovPasivoId(''); setMovCapital(''); setMovInteres('');
+              if (r.cuentaId) { setCuentaSeleccionada(r.cuentaId); recordarTarjeta(r.cuentaId, r.tarjeta); }
+            }
             const nPag = normBanco(r.pagador).trim();
             const terc = nPag.length >= 4 ? listaTerceros.find(x => normBanco(x.nombre).trim() === nPag) : null;
-            setResumenLectura({ pagador: r.pagador, tercero: terc ? terc.nombre + (terc.cc ? ' (' + terc.cc + ')' : '') : '', tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, tarjeta: r.tarjeta, tarjetaPend: !!(r.tarjeta && !r.cuentaId), sinTipo: !r.tipo, sinConcepto: !r.concepto, sinFecha: !r.fecha });
+            setResumenLectura({ pagador: r.pagador, tercero: terc ? terc.nombre + (terc.cc ? ' (' + terc.cc + ')' : '') : '', tipo, valor: r.valor, fecha: r.fecha || fechaHoy(), concepto: r.concepto, cuenta: r.cuentaNombre, tarjeta: r.tarjeta, tarjetaPend: !!(r.tarjeta && !r.cuentaId && !(esDeudaLeida && r.pasivoId)), sinTipo: !r.tipo, sinConcepto: !r.concepto && !esDeudaLeida, sinFecha: !r.fecha, deuda: esDeudaLeida, sinPasivo: esDeudaLeida && !r.pasivoId });
             setTextoPegado('');
             setMostrarPegar(false);
           };
@@ -3095,6 +3144,32 @@
             const obsTxt = concepto.trim() ? ' — ' + concepto.trim() : '';
             if (gratis && fechaMov < inicioMesISO) { pedirOro('MIA Gratis solo permite registrar movimientos del mes actual.'); return; }
 
+            if (esCatDeuda) {
+              if (gratis) { pedirOro('Pagos de tarjetas de crédito y créditos con capital e intereses.'); return; }
+              const pas = cuentas.find((c) => String(c.id) === String(movPasivoId));
+              const origen = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada));
+              const capital = obtenerNumeroLimpio(movCapital) || 0;
+              const interes = obtenerNumeroLimpio(movInteres) || 0;
+              const que = categoriaSeleccionada === 'Pago crédito' ? 'crédito' : 'tarjeta de crédito';
+              if (!pas) { notificar('Falta elegir', 'Elige cuál ' + que + ' estás pagando.'); return; }
+              if (!origen || esPasivo(origen)) { notificar('Falta la cuenta', 'Elige de qué cuenta salió el dinero (efectivo, ahorros, billetera…).'); return; }
+              if (!(capital + interes > 0)) { notificar('Faltan los valores', 'Escribe el capital y los intereses del pago.'); return; }
+              const base = Date.now();
+              const nuevos = [];
+              if (capital > 0) {
+                nuevos.push({ id: base, cuentaId: origen.id, categoria: 'Otros Gastos', concepto: 'Pago a capital ' + pas.nombre + obsTxt, valor: capital, tipo: 'Gasto', fecha: fechaMov, transferencia: true, grupo: base });
+                nuevos.push({ id: base + 1, cuentaId: pas.id, categoria: 'Otros Ingresos', concepto: 'Pago a capital recibido en ' + pas.nombre, valor: capital, tipo: 'Ingreso', fecha: fechaMov, transferencia: true, grupo: base });
+              }
+              if (interes > 0) nuevos.push({ id: base + 2, cuentaId: origen.id, categoria: 'Intereses y comisiones', concepto: 'Intereses ' + pas.nombre + obsTxt, valor: interes, tipo: 'Gasto', fecha: fechaMov, grupo: base });
+              setMovimientos((prev) => [...nuevos, ...prev]);
+              const infoC = cicloPendiente(pas, new Date());
+              if (infoC) setCuentas((prev) => prev.map((x) => String(x.id) === String(pas.id) ? { ...x, pagados: Array.from(new Set([...(x.pagados || []), infoC.clave])) } : x));
+              setAhoraTick(Date.now());
+              avisarGuardado('¡Pago registrado!', 'El capital bajó la deuda de ' + pas.nombre + ' y los intereses quedaron como gasto.');
+              limpiarFormMov();
+              return;
+            }
+
             if (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Abono de Terceros') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
                 notificar('Datos incompletos', 'Busca y elige un tercero, e ingresa un valor válido. Si es nuevo, créalo primero en CxC / CxP.');
@@ -3112,7 +3187,7 @@
               }
               setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Abono de Terceros', concepto: `Abono de ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
               setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
-              notificar('¡Abono Registrado!', 'Se descontó de la CxC y se sumó el dinero a la cuenta.');
+              avisarGuardado('¡Abono Registrado!', 'Se descontó de la CxC y se sumó el dinero a la cuenta.'); limpiarFormMov();
               return;
             }
 
@@ -3131,7 +3206,7 @@
               }
               setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamo de Terceros', concepto: `Préstamo de ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
               setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
-              notificar('¡Préstamo Registrado!', 'Se registró la obligación en CxP y el dinero ingresó a la cuenta.');
+              avisarGuardado('¡Préstamo Registrado!', 'Se registró la obligación en CxP y el dinero ingresó a la cuenta.'); limpiarFormMov();
               return;
             }
 
@@ -3150,7 +3225,7 @@
               }
               setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamos a Clientes', concepto: `Préstamo a ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
               setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
-              notificar('¡Préstamo Otorgado!', 'Se registró en CxC y se descontó el dinero de la cuenta.');
+              avisarGuardado('¡Préstamo Otorgado!', 'Se registró en CxC y se descontó el dinero de la cuenta.'); limpiarFormMov();
               return;
             }
 
@@ -3173,7 +3248,7 @@
               } : c));
               setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Pago a Terceros', concepto: `Pago a ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
               setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
-              notificar('¡Pago a Tercero Registrado!', 'Se descontó de la CxP y de la cuenta.');
+              avisarGuardado('¡Pago a Tercero Registrado!', 'Se descontó de la CxP y de la cuenta.'); limpiarFormMov();
               return;
             }
 
@@ -3185,10 +3260,8 @@
             setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov, ...(conFactura ? { factura: facturaPend } : {}) }, ...prev]);
             if (facturaPend && !conFactura) borrarFacturaNube(tokenFact, facturaPend.path);
             setFacturaPend(null); setTimeout(recargarFacturas, 400);
-            setConcepto('');
-            setValorDisplay('');
-            setResumenLectura(null);
-            notificar('¡Registrado!', `${tipoMovimiento} guardado con éxito.`);
+            avisarGuardado('¡Registrado!', `${tipoMovimiento} guardado con éxito.`);
+            limpiarFormMov();
           };
 
           const abrirModalEditarMovimiento = (m) => {
@@ -3771,7 +3844,7 @@
                             </div>
                           )}
                           <p className="text-[10px] text-amber-300/90">
-                            {[resumenLectura.sinTipo && 'No pude saber si es gasto o ingreso, revísalo', resumenLectura.sinConcepto && 'Escribe el concepto', resumenLectura.sinFecha && 'No vi la fecha, puse la de hoy'].filter(Boolean).join('. ') || 'Revisa los datos y pulsa Guardar Movimiento.'}
+                            {[resumenLectura.sinTipo && 'No pude saber si es gasto o ingreso, revísalo', resumenLectura.sinConcepto && 'Escribe el concepto', resumenLectura.sinFecha && 'No vi la fecha, puse la de hoy', resumenLectura.sinPasivo && 'Elige cuál tarjeta o crédito pagaste', resumenLectura.deuda && 'Revisa el capital y los intereses'].filter(Boolean).join('. ') || 'Revisa los datos y pulsa Guardar Movimiento.'}
                           </p>
                         </div>
                       )}
@@ -3779,14 +3852,14 @@
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.medioPago}</label>
                         <select value={cuentaSeleccionada} onChange={(e) => setCuentaSeleccionada(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
-                          {cuentas.filter((c) => !c.archivada).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
+                          {cuentas.filter((c) => !c.archivada && !(esCatDeuda && esPasivo(c))).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
                         </select>
                       </div>
 
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.rubro}</label>
-                        <select value={categoriaSeleccionada} onChange={(e) => setCategoriaSeleccionada(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
-                          {(tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso).map((cat) => (<option key={cat} value={cat}>{cat}</option>))}
+                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; setCategoriaSeleccionada(v); setMovPasivoId(''); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
+                          {(tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso).filter((cat) => !(gratis && CAT_DEUDA.includes(cat))).map((cat) => (<option key={cat} value={cat}>{cat}</option>))}
                         </select>
                       </div>
 
@@ -3796,16 +3869,43 @@
                       )}
 
                       {!((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
-                          (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
+                          (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros')) || esCatDeuda) && (
                         <input type="text" placeholder={t.conceptoPlaceholder} value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20" />
                       )}
 
-                      <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
+                      {esCatDeuda && (
+                        <div data-test="bloque-deuda" className="space-y-2.5 bg-[#0D211A] border border-[#D4AF37]/40 rounded-2xl p-3">
+                          <label className="text-xs font-bold text-[#D4AF37] block">{categoriaSeleccionada === 'Pago crédito' ? '¿Cuál crédito vas a pagar?' : '¿Cuál tarjeta de crédito vas a pagar?'}</label>
+                          {cuentas.filter((c) => !c.archivada && tiposPasivoDeCat.includes(c.tipo)).length === 0 ? (
+                            <p className="text-[11px] text-amber-300/90">Aún no tienes {categoriaSeleccionada === 'Pago crédito' ? 'créditos' : 'tarjetas de crédito'}. Créala en <b>Cuentas</b> con su día de pago.</p>
+                          ) : (
+                            <select data-test="deuda-cuenta" value={movPasivoId} onChange={(e) => setMovPasivoId(e.target.value)} className="w-full bg-[#112A20] text-slate-100 rounded-xl p-3 border border-emerald-900/40 text-sm outline-none">
+                              <option value="">Elige…</option>
+                              {cuentas.filter((c) => !c.archivada && tiposPasivoDeCat.includes(c.tipo)).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}{(c.tarjetas && c.tarjetas.length) ? ' · *' + c.tarjetas[0] : ''}</option>))}
+                            </select>
+                          )}
+                          <div>
+                            <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Capital (lo que baja tu deuda):</label>
+                            <input data-test="deuda-capital" type="text" inputMode="numeric" placeholder="Ej: 400.000" value={movCapital} onChange={(e) => setMovCapital(formatearInputEnVivo(e.target.value))} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Intereses y comisiones del pago:</label>
+                            <input data-test="deuda-interes" type="text" inputMode="numeric" placeholder="Ej: 35.000" value={movInteres} onChange={(e) => setMovInteres(formatearInputEnVivo(e.target.value))} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                          </div>
+                          <div className="flex justify-between items-center bg-[#112A20] rounded-xl px-3 py-2">
+                            <span className="text-xs font-bold text-slate-300">Total que salió de tu cuenta</span>
+                            <span data-test="deuda-total" className="text-sm font-extrabold text-[#D4AF37]">{formatoCOP((obtenerNumeroLimpio(movCapital) || 0) + (obtenerNumeroLimpio(movInteres) || 0), simboloMoneda)}</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">El capital baja tu deuda y no cuenta como gasto. Los intereses sí se anotan como gasto en Intereses y comisiones.</p>
+                          <input data-test="observacion" type="text" placeholder="Observación (opcional)" value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#112A20] text-slate-100 rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                        </div>
+                      )}
+                      {!esCatDeuda && (<input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />)}
                       {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
                         (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
                         <input data-test="observacion" type="text" placeholder="Observación (opcional)" value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:border-[#D4AF37]" />
                       )}
-                      {categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && categoriaSeleccionada !== 'Abono de Terceros' && categoriaSeleccionada !== 'Préstamo de Terceros' && (
+                      {!esCatDeuda && categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && categoriaSeleccionada !== 'Abono de Terceros' && categoriaSeleccionada !== 'Préstamo de Terceros' && (
                         <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={facturaPend} setFactura={setFacturaPend} archivos={archivosFact || []} onSubida={recargarFacturas} />
                       )}
                       <button onClick={guardarMovimiento} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg mt-2 transition">{t.guardarMovBtn}</button>
@@ -4270,6 +4370,12 @@
                 </div>
               )}
 
+              {toastMov && (
+                <div data-test="toast-guardado" onClick={() => setToastMov(null)} className="absolute top-3 left-3 right-3 z-[90] bg-[#10B981] text-[#0D211A] rounded-2xl px-4 py-3 shadow-2xl border border-emerald-200/40">
+                  <p className="text-sm font-extrabold">✅ {toastMov.titulo}</p>
+                  <p className="text-xs font-semibold opacity-90">{toastMov.detalle} Ya puedes registrar otro movimiento.</p>
+                </div>
+              )}
               {pagoModal && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
                   <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">

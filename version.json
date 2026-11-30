@@ -1,7 +1,8 @@
 {
-  "version": "2026-11-30.6",
+  "version": "2026-11-30.7",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Al registrar préstamos, abonos y pagos con terceros puedes escribir una observación"
+    "Nuevas categorías Pago tarjeta de crédito y Pago crédito, con capital e intereses",
+    "Al guardar un movimiento ves un aviso en pantalla y el formulario queda en blanco"
   ]
 }
