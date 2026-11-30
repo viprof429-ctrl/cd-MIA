@@ -1,9 +1,10 @@
 {
-  "version": "2026-11-29.2",
+  "version": "2026-11-29.3",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Nuevo en Reportes: estados financieros (resultados y balance general) y movimientos por banco, por mes, quincena o los días que elijas",
-    "Registra tus bienes e inversiones (casa, vehículo, CDT, equipos) y mira tu patrimonio completo",
-    "Las cuentas ahora tienen tipo (ahorros, crédito, tarjeta…) y MIA te avisa la fecha de pago de tus deudas, separando capital e intereses"
+    "La tarjeta MIA Wallet ahora muestra lo disponible (efectivo y bancos) y tu pasivo (créditos y tarjetas) lado a lado",
+    "Nuevo en Reportes: estados financieros y movimientos por banco, por mes, quincena o los días que elijas",
+    "Registra tus bienes e inversiones y mira tu patrimonio completo",
+    "Las cuentas tienen tipo y MIA te avisa la fecha de pago de tus deudas"
   ]
 }
