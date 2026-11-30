@@ -2299,8 +2299,8 @@
                 <h4 className="text-xs font-bold text-slate-200">➕ Agregar usuario</h4>
                 <input data-test="admin-nuevo" type="email" value={nuevo} onChange={(e) => setNuevo(e.target.value)} placeholder="correo@cliente.com" className="w-full bg-[#112A20] text-white rounded-xl p-2 border border-emerald-900/40 text-xs" />
                 <div className="flex gap-2">
-                  <button disabled={ocupado || !nuevo} data-test="admin-dar-acceso" onClick={async () => { await accion('admin_dar_acceso', { p_email: nuevo }, 'Acceso de comprador dado a ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-[#10B981] disabled:opacity-40 text-[#0D211A] font-extrabold py-2 rounded-xl text-[11px]">Dar acceso (comprador)</button>
-                  <button disabled={ocupado || !nuevo} data-test="admin-dar-prueba" onClick={async () => { await accion('admin_dar_prueba', { p_email: nuevo, p_dias: 15 }, 'Prueba de 15 días para ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-transparent border border-[#38BDF8]/60 disabled:opacity-40 text-[#38BDF8] font-bold py-2 rounded-xl text-[11px]">Dar prueba 15 días</button>
+                  <button disabled={ocupado || !nuevo} data-test="admin-dar-acceso" onClick={async () => { await accion('admin_dar_acceso', { p_email: nuevo }, 'MIA Oro dado a ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-[#10B981] disabled:opacity-40 text-[#0D211A] font-extrabold py-2 rounded-xl text-[11px]">Dar MIA Oro</button>
+                  <button disabled={ocupado || !nuevo} data-test="admin-dar-prueba" onClick={async () => { await accion('admin_dar_prueba', { p_email: nuevo, p_dias: 15 }, 'Prueba de 15 días para ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-transparent border border-[#38BDF8]/60 disabled:opacity-40 text-[#38BDF8] font-bold py-2 rounded-xl text-[11px]">Dar prueba de Oro (15 días)</button>
                 </div>
                 {msg && <p data-test="admin-msg" className="text-[11px] text-emerald-200">{msg}</p>}
               </div>
@@ -2338,7 +2338,12 @@
                               </p>
                               {u.plan !== 'administrador' && (
                                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                  {u.plan !== 'comprador' && <button disabled={ocupado} onClick={() => accion('admin_dar_acceso', { p_email: u.correo }, 'Acceso dado a ' + u.correo)} className="text-[10px] font-bold bg-[#10B981] text-[#0D211A] px-2 py-1 rounded-lg">Dar acceso</button>}
+                                  <select data-test="cambiar-plan" disabled={ocupado} value="" onChange={(e) => { const v = e.target.value; if (!v) return; const nom = { oro: 'MIA Oro', prueba: 'Prueba de MIA Oro (15 días)', gratis: 'MIA Gratis' }[v]; accion('admin_cambiar_plan', { p_email: u.correo, p_plan: v }, u.correo + ' ahora está en ' + nom, '¿Cambiar a ' + u.correo + ' a ' + nom + '?'); }} className="text-[10px] font-bold bg-[#112A20] text-[#D4AF37] border border-[#D4AF37]/50 px-2 py-1 rounded-lg">
+                                    <option value="">Cambiar plan…</option>
+                                    {u.plan !== 'comprador' && <option value="oro">→ MIA Oro</option>}
+                                    {u.plan !== 'prueba' && <option value="prueba">→ Prueba de MIA Oro (15 días)</option>}
+                                    {u.plan !== 'vencida' && <option value="gratis">→ MIA Gratis</option>}
+                                  </select>
                                   {(u.plan === 'prueba' || u.plan === 'vencida' || u.plan === 'sin_acceso') && <button disabled={ocupado} onClick={() => accion('admin_dar_prueba', { p_email: u.correo, p_dias: 15 }, '+15 días para ' + u.correo)} className="text-[10px] font-bold border border-[#38BDF8]/60 text-[#38BDF8] px-2 py-1 rounded-lg">+15 días</button>}
                                   {u.plan === 'comprador' && <button disabled={ocupado} onClick={() => accion('admin_suspender', { p_email: u.correo }, 'Acceso suspendido a ' + u.correo, '¿Suspender el acceso de ' + u.correo + '?')} className="text-[10px] font-bold border border-red-500/60 text-red-300 px-2 py-1 rounded-lg">Suspender</button>}
                                   {u.dispositivos > 0 && <button disabled={ocupado} onClick={() => accion('admin_liberar_dispositivos', { p_email: u.correo }, 'Dispositivos liberados de ' + u.correo, '¿Liberar los dispositivos de ' + u.correo + '? Podrá entrar desde equipos nuevos.')} className="text-[10px] font-bold border border-slate-500/60 text-slate-300 px-2 py-1 rounded-lg">Liberar dispositivos</button>}
