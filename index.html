@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-11-30.7">
+    <meta name="mia-version" content="2026-11-30.8">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -2738,6 +2738,7 @@
           const [movPasivoId, setMovPasivoId] = useState('');
           const [movCapital, setMovCapital] = useState('');
           const [movInteres, setMovInteres] = useState('');
+          const [movTotalMsg, setMovTotalMsg] = useState(0);
           const [toastMov, setToastMov] = useState(null);
           const [archivosFact, setArchivosFact] = useState(null);
           const [verFacturas, setVerFacturas] = useState(false);
@@ -2755,7 +2756,7 @@
           const avisarGuardado = (titulo, detalle) => { const id = Date.now(); setToastMov({ id, titulo, detalle }); setTimeout(() => setToastMov((t) => (t && t.id === id ? null : t)), 4000); };
           const limpiarFormMov = () => {
             setConcepto(''); setValorDisplay(''); setTerceroCC(''); setTerceroNombre(''); setBuscaTercero(''); setBuscaAbierta(false); setModoTercero(null);
-            setResumenLectura(null); setTextoPegado(''); setMostrarPegar(false); setMovCapital(''); setMovInteres(''); setMovPasivoId('');
+            setResumenLectura(null); setTextoPegado(''); setMostrarPegar(false); setMovCapital(''); setMovInteres(''); setMovPasivoId(''); setMovTotalMsg(0);
             setFacturaPend(null); setFechaMovimiento(fechaHoy());
             setCategoriaSeleccionada((tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso)[0]);
           };
@@ -2872,12 +2873,13 @@
             const esDeudaLeida = tipo === 'Gasto' && CAT_DEUDA.includes(r.categoria);
             if (esDeudaLeida) {
               setMovPasivoId(r.pasivoId || '');
+              setMovTotalMsg(r.valor || 0);
               setMovCapital(r.capital ? formatearInputEnVivo(String(r.capital)) : '');
               setMovInteres(r.interes ? formatearInputEnVivo(String(r.interes)) : '');
               if (r.cuentaId) setCuentaSeleccionada(r.cuentaId);
               if (r.pasivoId && r.tarjeta) recordarTarjeta(r.pasivoId, r.tarjeta);
             } else {
-              setMovPasivoId(''); setMovCapital(''); setMovInteres('');
+              setMovPasivoId(''); setMovCapital(''); setMovInteres(''); setMovTotalMsg(0);
               if (r.cuentaId) { setCuentaSeleccionada(r.cuentaId); recordarTarjeta(r.cuentaId, r.tarjeta); }
             }
             const nPag = normBanco(r.pagador).trim();
@@ -3858,7 +3860,7 @@
 
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.rubro}</label>
-                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; setCategoriaSeleccionada(v); setMovPasivoId(''); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
+                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; setCategoriaSeleccionada(v); setMovPasivoId(''); setMovTotalMsg(0); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
                           {(tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso).filter((cat) => !(gratis && CAT_DEUDA.includes(cat))).map((cat) => (<option key={cat} value={cat}>{cat}</option>))}
                         </select>
                       </div>
@@ -3886,12 +3888,13 @@
                           )}
                           <div>
                             <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Capital (lo que baja tu deuda):</label>
-                            <input data-test="deuda-capital" type="text" inputMode="numeric" placeholder="Ej: 400.000" value={movCapital} onChange={(e) => setMovCapital(formatearInputEnVivo(e.target.value))} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                            <input data-test="deuda-capital" type="text" inputMode="numeric" placeholder="Ej: 400.000" value={movCapital} onChange={(e) => { const v = formatearInputEnVivo(e.target.value); setMovCapital(v); if (movTotalMsg > 0) { const c = obtenerNumeroLimpio(v) || 0; setMovInteres(c > 0 && c < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - c)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
                           </div>
                           <div>
-                            <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Intereses y comisiones del pago:</label>
-                            <input data-test="deuda-interes" type="text" inputMode="numeric" placeholder="Ej: 35.000" value={movInteres} onChange={(e) => setMovInteres(formatearInputEnVivo(e.target.value))} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                            <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Intereses, seguros y comisiones del pago:</label>
+                            <input data-test="deuda-interes" type="text" inputMode="numeric" placeholder="Ej: 35.000" value={movInteres} onChange={(e) => { const v = formatearInputEnVivo(e.target.value); setMovInteres(v); if (movTotalMsg > 0) { const i = obtenerNumeroLimpio(v) || 0; setMovCapital(i < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - i)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
                           </div>
+                          {movTotalMsg > 0 && (<p data-test="aviso-total" className="text-[11px] text-[#D4AF37]">El mensaje dice {formatoCOP(movTotalMsg, simboloMoneda)}. Escribe el capital y los intereses y seguros se calculan solos (o al revés).</p>)}
                           <div className="flex justify-between items-center bg-[#112A20] rounded-xl px-3 py-2">
                             <span className="text-xs font-bold text-slate-300">Total que salió de tu cuenta</span>
                             <span data-test="deuda-total" className="text-sm font-extrabold text-[#D4AF37]">{formatoCOP((obtenerNumeroLimpio(movCapital) || 0) + (obtenerNumeroLimpio(movInteres) || 0), simboloMoneda)}</span>
