@@ -3877,6 +3877,7 @@
                           </div>
                           <label className="text-xs font-semibold text-emerald-300 block mb-1">{pasE ? '¿Cuánto debes realmente hoy?' : '¿Cuánto tienes realmente hoy en esta cuenta?'}</label>
                           <input type="text" inputMode="numeric" value={saldoEditadoValorDisplay} onChange={(e) => { const v = e.target.value; setSaldoEditadoValorDisplay((!pasE && v.trim().startsWith('-') ? '-' : '') + formatearInputEnVivo(v)); }} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold mb-1 outline-none" />
+                          <p data-test="saldo-diferencia" className="text-[12px] font-bold text-[#D4AF37] mb-1">Ajuste: {(realE - actE) >= 0 ? '+' : '-'}{formatoCOP(Math.abs(realE - actE), simboloMoneda)}</p>
                           <p data-test="saldo-inicial-calculado" className="text-[11px] text-slate-400 mb-2">MIA ajusta el saldo inicial a {formatoCOP(pasE ? Math.abs(iniE) : iniE, simboloMoneda)} para que el saldo actual sea el que escribiste. Tus movimientos se conservan.</p>
                         </div>
                       );
