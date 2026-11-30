@@ -3393,9 +3393,18 @@
                         <svg viewBox="0 0 26 26" fill="none" stroke="#D4AF37" strokeWidth="2" strokeLinecap="round"><path d="M8 7c3 3.5 3 8.5 0 12" /><path d="M13 4c4.5 5 4.5 13 0 18" /><path d="M18 1c6 6.5 6 17.5 0 24" strokeOpacity=".7" /></svg>
                       </div>
                       <div className="saldo">
-                        <div className="etq">{t.patrimonio} ({monedaSeleccionada})</div>
-                        <div className="monto">{formatoCOP(patrimonioTotal, simboloMoneda)}</div>
-                        {totalDeudas > 0 && <div style={{ fontSize: '10px', opacity: 0.8, marginTop: '2px' }}>Incluye deudas de créditos y tarjetas: -{formatoCOP(totalDeudas, simboloMoneda)}</div>}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '3%' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="etq" style={{ fontSize: '2.6cqw', letterSpacing: '.12em' }}>DISPONIBLE</div>
+                            <div data-test="wallet-disp" className="monto" style={{ fontSize: '7cqw' }}>{formatoCOP(patrimonioTotal + totalDeudas, simboloMoneda)}</div>
+                            <div style={{ fontSize: '9px', opacity: 0.75, color: '#F0D98A' }}>efectivo y bancos</div>
+                          </div>
+                          <div data-test="wallet-deudas" style={{ background: '#050A08', border: '1px solid rgba(255,255,255,.12)', borderRadius: '12px', padding: '6px 10px', textAlign: 'right', minWidth: 0 }}>
+                            <div style={{ fontSize: '2.6cqw', letterSpacing: '.12em', color: '#9AA5A0', fontWeight: 700 }}>DEUDAS</div>
+                            <div style={{ fontFamily: 'Georgia, serif', fontSize: '5.2cqw', fontWeight: 700, color: '#FCA5A5', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{totalDeudas > 0 ? '-' : ''}{formatoCOP(totalDeudas, simboloMoneda)}</div>
+                            <div style={{ fontSize: '9px', color: '#9AA5A0' }}>créditos y tarjetas</div>
+                          </div>
+                        </div>
                       </div>
                       <div className="pie">
                         <button onClick={() => setModalNombre({ valor: nombreUsuario })} className={'nom' + (nombreUsuario ? '' : ' vacio')} aria-label="Cambiar nombre">{nombreUsuario || 'Pon tu nombre'}</button>
@@ -3403,7 +3412,8 @@
                       </div>
                     </div>
                     <button onClick={() => setTab('cuentas')} className="w-full mt-3 bg-[#16382D] border border-emerald-900/40 text-emerald-400 font-bold text-sm py-2.5 rounded-2xl hover:bg-[#1B4332] transition">{t.verCuentas}</button>
-                    <p className="text-[11px] text-emerald-200/70 text-center mt-2 mb-5">{t.subPatrimonio}</p>
+                    <p data-test="wallet-neto" className="text-[12px] text-[#F0D98A] text-center font-bold mt-2">Patrimonio neto (disponible − deudas): {patrimonioTotal < 0 ? '-' : ''}{formatoCOP(Math.abs(patrimonioTotal), simboloMoneda)}</p>
+                    <p className="text-[11px] text-emerald-200/70 text-center mt-1 mb-5">{t.subPatrimonio}</p>
                     <button onClick={() => setTab('movs')} className="w-full mb-1 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
                       <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
                       <span className="text-[#D4AF37] font-bold">›</span>
