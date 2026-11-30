@@ -1,9 +1,8 @@
 {
-  "version": "2026-11-30.3",
+  "version": "2026-11-30.4",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Tus datos ya no se ven vacíos si se vence tu sesión: se renueva sola o te pide entrar de nuevo",
-    "Si tu prueba terminó, puedes ver todos tus datos en modo solo lectura",
-    "Cuentas: los 4 últimos dígitos de tus tarjetas se ven en la cuenta"
+    "Panel de administrador: resumen, gráfico de estados y clientes por grupo",
+    "Puedes dar acceso, dar prueba, suspender y liberar dispositivos"
   ]
 }
