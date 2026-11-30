@@ -3002,13 +3002,15 @@
             const tipoSel = TIPOS_CUENTA.find((x) => x.v === editCtaTipo);
             const pasivoSel = !!(tipoSel && tipoSel.pasivo);
             const montoEd = obtenerNumeroLimpio(saldoEditadoValorDisplay);
-            const nuevoMonto = pasivoSel ? -Math.abs(montoEd) : montoEd;
+            const realHoy = pasivoSel ? -Math.abs(montoEd) : ((String(saldoEditadoValorDisplay).trim().startsWith('-') ? -1 : 1) * montoEd);
+            const flujoMov = obtenerSaldoCuenta(cuentaAEditar.id) - (Number(cuentaAEditar.saldoInicial) || 0);
+            const nuevoMonto = realHoy - flujoMov;
             const diaEd = Math.min(31, Math.max(1, parseInt(editCtaDia, 10) || 0));
             if (pasivoSel && !(parseInt(editCtaDia, 10) >= 1 && parseInt(editCtaDia, 10) <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
-            notificar('Saldo Actualizado', 'El saldo inicial y su fecha han sido modificados.');
+            notificar('Saldo ajustado', 'MIA ajustó el saldo inicial para que el saldo actual sea el que escribiste.');
           };
 
           const guardarNuevaCuenta = () => {
@@ -3640,7 +3642,7 @@
                               <span className="text-[10px] font-bold text-slate-400">{pas ? 'Deuda de arranque' : t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
                               <p className="text-[14px] font-bold text-slate-200">{formatoCOP(pas ? Math.abs(c.saldoInicial) : c.saldoInicial, simboloMoneda)}</p>
                             </div>
-                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay(formatearInputEnVivo(esPasivo(c) ? Math.abs(c.saldoInicial) : c.saldoInicial)); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
+                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay((obtenerSaldoCuenta(c.id) < 0 && !esPasivo(c) ? '-' : '') + formatearInputEnVivo(Math.abs(obtenerSaldoCuenta(c.id)))); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
                           </div>
                         </div>
                       );
@@ -3845,7 +3847,7 @@
               {modalEditarSaldo && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
                   <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
-                    <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Modificar Saldo Inicial</h3>
+                    <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Ajustar saldo de la cuenta</h3>
                     <p className="text-xs text-emerald-300 text-center">Cuenta: <strong>{cuentaAEditar?.nombre}</strong></p>
                     <div>
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">Tipo de cuenta:</label>
@@ -3860,14 +3862,25 @@
                         <input type="text" inputMode="numeric" placeholder="Ej: 15" value={editCtaDia} onChange={(e) => setEditCtaDia(e.target.value.replace(/\D/g, '').slice(0, 2))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                       </div>
                     )}
-                    <div>
-                      <label className="text-xs font-semibold text-emerald-300 block mb-1">📅 Fecha del saldo de arranque (desde cuándo cuenta):</label>
-                      <input type="date" value={fechaSaldoEditado} onChange={(e) => setFechaSaldoEditado(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-semibold mb-2 outline-none" />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold text-emerald-300 block mb-1">{(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).pasivo ? 'Deuda de arranque (lo que debías en esa fecha):' : 'Nuevo saldo de arranque:'}</label>
-                      <input type="text" value={saldoEditadoValorDisplay} onChange={(e) => setSaldoEditadoValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold mb-3 outline-none" />
-                    </div>
+                    {cuentaAEditar && (() => {
+                      const pasE = !!(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).pasivo;
+                      const actE = obtenerSaldoCuenta(cuentaAEditar.id);
+                      const flujoE = actE - (Number(cuentaAEditar.saldoInicial) || 0);
+                      const digE = obtenerNumeroLimpio(saldoEditadoValorDisplay);
+                      const realE = pasE ? -Math.abs(digE) : ((String(saldoEditadoValorDisplay).trim().startsWith('-') ? -1 : 1) * digE);
+                      const iniE = realE - flujoE;
+                      return (
+                        <div>
+                          <div className="bg-[#0D211A] rounded-2xl p-3 border border-emerald-900/40 mb-2">
+                            <p className="text-[11px] text-slate-300">{pasE ? 'Deuda actual en MIA' : 'Saldo actual en MIA'}</p>
+                            <p data-test="saldo-actual-mia" className={'text-base font-extrabold ' + (actE < 0 && !pasE ? 'text-red-300' : 'text-emerald-300')}>{formatoCOP(pasE ? Math.abs(actE) : actE, simboloMoneda)}</p>
+                          </div>
+                          <label className="text-xs font-semibold text-emerald-300 block mb-1">{pasE ? '¿Cuánto debes realmente hoy?' : '¿Cuánto tienes realmente hoy en esta cuenta?'}</label>
+                          <input type="text" inputMode="numeric" value={saldoEditadoValorDisplay} onChange={(e) => { const v = e.target.value; setSaldoEditadoValorDisplay((!pasE && v.trim().startsWith('-') ? '-' : '') + formatearInputEnVivo(v)); }} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold mb-1 outline-none" />
+                          <p data-test="saldo-inicial-calculado" className="text-[11px] text-slate-400 mb-2">MIA ajusta el saldo inicial a {formatoCOP(pasE ? Math.abs(iniE) : iniE, simboloMoneda)} para que el saldo actual sea el que escribiste. Tus movimientos se conservan.</p>
+                        </div>
+                      );
+                    })()}
                     <div>
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">💳 Últimos 4 dígitos de la tarjeta{cuentaAEditar && (cuentaAEditar.tarjetas || []).length ? ' (guardadas: ' + cuentaAEditar.tarjetas.join(', ') + ')' : ''}:</label>
                       <input type="text" inputMode="numeric" placeholder="Ej: 7192" value={editTarjeta} onChange={(e) => setEditTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
