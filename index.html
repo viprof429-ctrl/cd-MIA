@@ -113,7 +113,7 @@
           { id: '3', nombre: 'Nequi', tipo: 'Billetera', saldoInicial: 0, fechaSaldoInicial: fechaHoy(), icono: '📱' },
         ];
 
-        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Otros Gastos'];
+        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Intereses y comisiones', 'Otros Gastos'];
         const CATEGORIAS_INGRESO_BASE = ['Salario / Nómina', 'Ventas / Negocio', 'Abono de Terceros', 'Préstamo de Terceros', 'Otros Ingresos'];
 
         const formatoCOP = (valor, monedaSimbolo = '$') => {
@@ -2274,6 +2274,7 @@
           const [editCtaDia, setEditCtaDia] = useState('');
           const [pagoModal, setPagoModal] = useState(null);
           const [pagoMonto, setPagoMonto] = useState('');
+          const [pagoInteres, setPagoInteres] = useState('');
           const [pagoOrigen, setPagoOrigen] = useState('');
           const [ahoraTick, setAhoraTick] = useState(Date.now());
           const [permisoNotif, setPermisoNotif] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
@@ -2322,22 +2323,26 @@
             });
           }, [avisosKey, permisoNotif]);
           const posponerAviso = (c, info) => { const d = leerDescartes(); d[c.id] = turnoActual + '|' + info.clave; try { localStorage.setItem('mia_pago_desc', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
-          const abrirPago = (c, info) => { setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoOrigen(''); };
+          const abrirPago = (c, info) => { setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoInteres(''); setPagoOrigen(''); };
           const confirmarPago = (registrar) => {
             if (!pagoModal) return;
             const c = pagoModal.cuenta; const info = pagoModal.info;
             if (registrar) {
-              const monto = obtenerNumeroLimpio(pagoMonto);
-              if (!(monto > 0) || !pagoOrigen) { notificar('Faltan datos', 'Escribe el valor pagado y elige de qué cuenta salió el dinero.'); return; }
+              const capital = obtenerNumeroLimpio(pagoMonto) || 0;
+              const interes = obtenerNumeroLimpio(pagoInteres) || 0;
+              if (!(capital + interes > 0) || !pagoOrigen) { notificar('Faltan datos', 'Escribe el capital y los intereses del pago, y elige de qué cuenta salió el dinero.'); return; }
               const base = Date.now(); const f = fechaHoy();
-              setMovimientos((prev) => [
-                { id: base, cuentaId: pagoOrigen, categoria: 'Otros Gastos', concepto: 'Pago ' + c.nombre, valor: monto, tipo: 'Gasto', fecha: f, transferencia: true, par: base + 1 },
-                { id: base + 1, cuentaId: c.id, categoria: 'Otros Ingresos', concepto: 'Pago recibido en ' + c.nombre, valor: monto, tipo: 'Ingreso', fecha: f, transferencia: true, par: base },
-                ...prev]);
+              const nuevos = [];
+              if (capital > 0) {
+                nuevos.push({ id: base, cuentaId: pagoOrigen, categoria: 'Otros Gastos', concepto: 'Pago a capital ' + c.nombre, valor: capital, tipo: 'Gasto', fecha: f, transferencia: true, grupo: base });
+                nuevos.push({ id: base + 1, cuentaId: c.id, categoria: 'Otros Ingresos', concepto: 'Pago a capital recibido en ' + c.nombre, valor: capital, tipo: 'Ingreso', fecha: f, transferencia: true, grupo: base });
+              }
+              if (interes > 0) nuevos.push({ id: base + 2, cuentaId: pagoOrigen, categoria: 'Intereses y comisiones', concepto: 'Intereses ' + c.nombre, valor: interes, tipo: 'Gasto', fecha: f, grupo: base });
+              setMovimientos((prev) => [...nuevos, ...prev]);
             }
             if (info) setCuentas((prev) => prev.map((x) => x.id === c.id ? { ...x, pagados: Array.from(new Set([...(x.pagados || []), info.clave])) } : x));
             setPagoModal(null); setAhoraTick(Date.now());
-            notificar('Pago anotado', registrar ? 'Registré el pago y bajó tu deuda. Te avisaré del siguiente vencimiento.' : 'Marqué este pago como hecho. Te avisaré del siguiente vencimiento.');
+            notificar('Pago anotado', registrar ? 'Registré el pago: el capital bajó tu deuda y los intereses quedaron como gasto. Te avisaré del siguiente vencimiento.' : 'Marqué este pago como hecho. Te avisaré del siguiente vencimiento.');
           };
           const pedirPermisoNotif = () => { try { Notification.requestPermission().then((r) => setPermisoNotif(r)); } catch (e) {} };
           const totalCxCPendiente = cuentasPorCobrar.reduce((acc, item) => acc + item.saldoPendiente, 0);
@@ -2501,8 +2506,8 @@
             if (window.confirm('¿Estás seguro de eliminar este movimiento?')) {
               const mm = movimientos.find(x => x.id === id);
               if (mm && mm.factura) { borrarFacturaNube(tokenFact, mm.factura.path).then(() => setTimeout(recargarFacturas, 300)); }
-              setMovimientos(prev => prev.filter(m => m.id !== id && !(mm && mm.par && m.id === mm.par)));
-              notificar('Eliminado', mm && mm.par ? 'El movimiento y su pareja del pago de tarjeta o crédito han sido borrados.' : 'El movimiento ha sido borrado.');
+              setMovimientos(prev => prev.filter(m => m.id !== id && !(mm && mm.grupo && m.grupo === mm.grupo)));
+              notificar('Eliminado', mm && mm.grupo ? 'El pago completo de la tarjeta o crédito (capital e intereses) ha sido borrado.' : 'El movimiento ha sido borrado.');
             }
           };
 
@@ -3369,12 +3374,23 @@
                   <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Ya pagué</h3>
                     <p className="text-xs text-emerald-300 text-center"><strong>{pagoModal.cuenta.nombre}</strong>{pagoModal.info ? ' · pago del ' + pagoModal.info.due.getDate() + '/' + (pagoModal.info.due.getMonth() + 1) : ''}</p>
-                    <input type="text" inputMode="numeric" placeholder="Valor que pagaste" value={pagoMonto} onChange={(e) => setPagoMonto(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    <div>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">Capital (lo que baja tu deuda):</label>
+                      <input type="text" inputMode="numeric" placeholder="Ej: 400.000" value={pagoMonto} onChange={(e) => setPagoMonto(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">Intereses y comisiones del pago:</label>
+                      <input type="text" inputMode="numeric" placeholder="Ej: 35.000" value={pagoInteres} onChange={(e) => setPagoInteres(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    </div>
+                    <div className="flex justify-between items-center bg-[#112A20] rounded-2xl px-3 py-2.5">
+                      <span className="text-xs font-bold text-slate-300">Total del pago</span>
+                      <span className="text-base font-extrabold text-[#D4AF37]">{formatoCOP((obtenerNumeroLimpio(pagoMonto) || 0) + (obtenerNumeroLimpio(pagoInteres) || 0), simboloMoneda)}</span>
+                    </div>
                     <select value={pagoOrigen} onChange={(e) => setPagoOrigen(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none">
                       <option value="">¿De qué cuenta salió el dinero?</option>
                       {cuentas.filter((x) => !esPasivo(x)).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
                     </select>
-                    <p className="text-[10px] text-slate-400">Si registras el pago, baja la deuda y baja el saldo de esa cuenta. No cuenta como gasto ni ingreso en tus indicadores.</p>
+                    <p className="text-[10px] text-slate-400">Sale de esa cuenta el total (capital + intereses). El capital baja tu deuda y no cuenta como gasto. Los intereses sí se anotan como gasto en la categoría Intereses y comisiones.</p>
                     <button onClick={() => confirmarPago(true)} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Registrar el pago y marcar pagado</button>
                     <button onClick={() => confirmarPago(false)} className="w-full bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Solo marcar como pagado</button>
                     <button onClick={() => setPagoModal(null)} className="w-full text-slate-400 font-bold py-1 text-xs">Cancelar</button>
