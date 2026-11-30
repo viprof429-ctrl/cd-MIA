@@ -1,10 +1,7 @@
 {
-  "version": "2026-11-29.3",
+  "version": "2026-11-29.4",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "La tarjeta MIA Wallet ahora muestra lo disponible (efectivo y bancos) y tu pasivo (créditos y tarjetas) lado a lado",
-    "Nuevo en Reportes: estados financieros y movimientos por banco, por mes, quincena o los días que elijas",
-    "Registra tus bienes e inversiones y mira tu patrimonio completo",
-    "Las cuentas tienen tipo y MIA te avisa la fecha de pago de tus deudas"
+    "Ajustar saldo ahora es más fácil: escribes cuánto tienes realmente hoy en el banco y MIA calcula el ajuste, sin perder tus movimientos"
   ]
 }
