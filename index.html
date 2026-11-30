@@ -414,6 +414,7 @@
                 method: 'GET',
                 headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` }
               });
+              if (res.status === 401 || res.status === 403) return 'expirada';
               if (!res.ok) return 'error';
               const rows = await res.json();
               if (rows && rows.length > 0) {
@@ -2237,6 +2238,8 @@
           const [categoriasIngreso] = useState(CATEGORIAS_INGRESO_BASE);
 
           const [datosCargados, setDatosCargados] = useState(false);
+          const [errorCarga, setErrorCarga] = useState(false);
+          const [avisoLogin, setAvisoLogin] = useState('');
           const datosCargadosRef = useRef(false);
 
           const t = T[idiomaSeleccionado] || T['Español'];
@@ -2353,8 +2356,24 @@
 
           useEffect(() => {
             if (sesion && sesion.access_token && !datosCargadosRef.current) {
-              supabaseApi.cargarDatosNube(sesion.access_token, sesion.user_id).then((cloudData) => {
-                if (cloudData === 'error') return;
+              supabaseApi.cargarDatosNube(sesion.access_token, sesion.user_id).then(async (cloudData) => {
+                if (cloudData === 'expirada') {
+                  // El permiso de la sesión venció: renovarlo; si no se puede, pedir entrar de nuevo (los datos siguen guardados en la nube)
+                  const actual = sesionRef.current || sesion;
+                  if (actual && actual.refresh_token) {
+                    const r = await supabaseApi.refrescarSesion(actual.refresh_token);
+                    if (!r.error && r.data && r.data.access_token) {
+                      const nueva = { ...actual, access_token: r.data.access_token, refresh_token: r.data.refresh_token || actual.refresh_token };
+                      localStorage.setItem('mia_sesion', JSON.stringify(nueva));
+                      sesionRef.current = nueva; setSesion(nueva); return;
+                    }
+                  }
+                  setAvisoLogin('Tu sesión venció. Entra de nuevo con tu correo y clave: tus datos siguen guardados y vas a verlos completos.');
+                  cerrarSesion();
+                  return;
+                }
+                if (cloudData === 'error') { setErrorCarga(true); return; }
+                setErrorCarga(false);
                 if (cloudData && cloudData.cuentas) {
                   setCuentas(cloudData.cuentas);
                   setMovimientos(cloudData.movimientos || []);
@@ -3301,6 +3320,7 @@
                       </div>
                     </div>
                   )}
+                  {avisoLogin && !modoRegistro && <p data-test="aviso-sesion" className="text-xs text-amber-300 bg-amber-950/30 border border-amber-700/40 rounded-2xl p-3 mt-2">{avisoLogin}</p>}
                   {modoRegistro ? (
                     <button onClick={manejarRegistro} className="w-full bg-[#10B981] hover:bg-[#059669] text-[#0D211A] font-extrabold py-3.5 rounded-2xl shadow-lg transition mt-2">Registrarse</button>
                   ) : (
@@ -3921,6 +3941,22 @@
                 </div>
               )}
 
+              {sesion && !datosCargados && (
+                <div data-test="cargando-datos" className="absolute inset-0 bg-[#0D211A] z-[70] flex flex-col items-center justify-center p-8 text-center">
+                  {errorCarga ? (
+                    <div>
+                      <p className="text-lg font-extrabold text-[#D4AF37] mb-2">No pudimos cargar tus datos</p>
+                      <p className="text-sm text-slate-300 mb-5">Tus datos están guardados y no se han perdido. Revisa tu conexión a internet e intenta de nuevo.</p>
+                      <button onClick={() => { datosCargadosRef.current = false; setErrorCarga(false); setSesion({ ...(sesionRef.current || sesion) }); }} className="bg-[#10B981] text-[#0D211A] font-extrabold px-6 py-3 rounded-2xl text-sm">Reintentar</button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="w-10 h-10 border-4 border-emerald-700 border-t-[#D4AF37] rounded-full animate-spin mx-auto mb-4"></div>
+                      <p className="text-sm text-slate-300">Cargando tus datos…</p>
+                    </div>
+                  )}
+                </div>
+              )}
               {modalEditarSaldo && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
                   <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
