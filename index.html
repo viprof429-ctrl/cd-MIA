@@ -2756,6 +2756,12 @@
           };
           const elegirTercero = (destino, x) => { fijarTercero(destino, x.cc, x.nombre); setBuscaTercero(''); setBuscaAbierta(false); setFichaAbierta(false); };
           const quitarTercero = (destino) => { fijarTercero(destino, '', ''); };
+          const baseNuevoTercero = () => {
+            const q = (buscaTercero || '').trim() || ((resumenLectura && resumenLectura.pagador) || '').trim();
+            if (!q) return null;
+            if (/^[\d.\s-]+$/.test(q)) return { cc: q.replace(/[^\d]/g, ''), nombre: '', telefono: '', correo: '' };
+            return { cc: '', nombre: q, telefono: '', correo: '' };
+          };
           const abrirTerceroForm = (modo, base, destino) => {
             setTcf(base ? { cc: base.cc, nombre: base.nombre, telefono: base.telefono || '', correo: base.correo || '' } : { cc: '', nombre: '', telefono: '', correo: '' });
             setDestinoTercero(destino);
@@ -2862,7 +2868,9 @@
                       {buscaAbierta && (
                         <div className="absolute left-0 right-0 top-full mt-1 bg-[#0D211A] border border-emerald-900/60 rounded-xl overflow-hidden z-20 max-h-56 overflow-y-auto shadow-xl">
                           {resultadosTercero.length === 0 ? (
-                            <div className="p-3 text-[11px] text-emerald-300/80">{listaTerceros.length === 0 ? 'Aún no tienes terceros registrados.' : 'Sin resultados.'}{permiteNuevo ? ' Usa "Nuevo tercero".' : ' Regístralo primero en CxC / CxP.'}</div>
+                            <div className="p-3 text-[11px] text-emerald-300/80">{listaTerceros.length === 0 ? 'Aún no tienes terceros registrados.' : 'Sin resultados.'}{permiteNuevo ? '' : ' Regístralo primero en CxC / CxP.'}
+                              {permiteNuevo && <button data-test="crear-tercero-linea" onPointerDown={(e) => { e.preventDefault(); abrirTerceroForm('nuevo', baseNuevoTercero(), destino); }} className="mt-2 w-full bg-[#D4AF37] text-[#0D211A] font-extrabold py-2 rounded-lg text-xs">{buscaTercero.trim() ? '+ Crear «' + buscaTercero.trim() + '»' : '+ Crear tercero nuevo'}</button>}
+                            </div>
                           ) : resultadosTercero.map((x) => (
                             <button key={x.cc} onPointerDown={(e) => { e.preventDefault(); elegirTercero(destino, x); }} className="w-full text-left px-3 py-2.5 flex justify-between items-center gap-2 border-b border-[#16382D] last:border-0 hover:bg-[#16382D]">
                               <span className="min-w-0">
@@ -2876,7 +2884,7 @@
                       )}
                     </div>
                     {permiteNuevo && (
-                      <button onClick={() => abrirTerceroForm('nuevo', null, destino)} className="w-full border border-[#D4AF37]/70 text-[#D4AF37] font-bold py-2 rounded-xl text-xs">+ Nuevo tercero</button>
+                      <button onClick={() => abrirTerceroForm('nuevo', baseNuevoTercero(), destino)} className="w-full border border-[#D4AF37]/70 text-[#D4AF37] font-bold py-2 rounded-xl text-xs">+ Nuevo tercero</button>
                     )}
                     {actual ? (
                       <div className="bg-[#0D211A] border border-emerald-900/50 rounded-xl p-3 space-y-2">
@@ -3760,7 +3768,7 @@
 
                       {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
                         (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
-                        <>{renderTerceroBloque('mov', terceroCC, false, false)}</>
+                        <>{renderTerceroBloque('mov', terceroCC, true, true)}</>
                       )}
 
                       {!((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
