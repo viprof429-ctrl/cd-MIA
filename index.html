@@ -439,6 +439,7 @@
                   terceros: rawData?.terceros || [],
                   vehiculos: rawData?.vehiculos || [],
                   bienes: rawData?.bienes || [],
+                  papelera: rawData?.papelera || [],
                   cajaFuerte: rawData?.cajaFuerte || null,
                   nombre: rawData?.nombre || '',
                   nombreOmitido: !!rawData?.nombreOmitido,
@@ -1537,6 +1538,7 @@
         };
 
         // ===== Estados financieros: estado de resultados y balance general (estructura del Plan Único de Cuentas) =====
+        const PAPELERA_MS = 2 * 24 * 60 * 60 * 1000;
         const CAT_ING_FUERA = ['Abono de Terceros', 'Préstamo de Terceros'];
         const CAT_GAS_FUERA = ['Préstamos a Clientes', 'Pago a Terceros'];
         const CLASES_BIEN = [
@@ -2221,6 +2223,8 @@
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
           const [vehiculos, setVehiculos] = useState([]);
           const [bienes, setBienes] = useState([]);
+          const [papelera, setPapelera] = useState([]);
+          const [verPapelera, setVerPapelera] = useState(false);
           const [verBienes, setVerBienes] = useState(false);
           const [cajaFuerte, setCajaFuerte] = useState(null);
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
@@ -2357,6 +2361,7 @@
                   setTerceros(cloudData.terceros || []);
                   setVehiculos(cloudData.vehiculos || []);
                   setBienes(cloudData.bienes || []);
+                  setPapelera(cloudData.papelera || []);
                   setCajaFuerte(cloudData.cajaFuerte || null);
                   setNombreUsuario(cloudData.nombre || '');
                   setNombreOmitido(!!cloudData.nombreOmitido);
@@ -2378,10 +2383,10 @@
             if (sesion && sesion.access_token && datosCargados) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, cajaFuerte, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, cajaFuerte, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -2460,7 +2465,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]); setVehiculos([]); setBienes([]); setVerBienes(false); setCajaFuerte(null);
+            setTerceros([]); setVehiculos([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null);
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -3026,10 +3031,12 @@
           const eliminarCuentaEditada = () => {
             if (!cuentaAEditar) return;
             if (movimientos.some((m) => m.cuentaId === cuentaAEditar.id)) { notificar('No se puede eliminar', 'Esta cuenta tiene movimientos. Puedes archivarla o editarla.'); return; }
-            if (!window.confirm('¿Eliminar la cuenta "' + cuentaAEditar.nombre + '"? Nunca tuvo movimientos. Esta acción no se puede deshacer.')) return;
-            setCuentas((prev) => prev.filter((c) => c.id !== cuentaAEditar.id));
+            if (!window.confirm('¿Eliminar la cuenta "' + cuentaAEditar.nombre + '"? Nunca tuvo movimientos. Podrás recuperarla durante 2 días.')) return;
+            const elim = cuentaAEditar;
+            setPapelera((prev) => (prev || []).filter((x) => Date.now() - x.en < PAPELERA_MS).concat([{ cuenta: elim, en: Date.now() }]));
+            setCuentas((prev) => prev.filter((c) => c.id !== elim.id));
             setModalEditarSaldo(false); setCuentaAEditar(null);
-            notificar('Cuenta eliminada', 'La cuenta se eliminó.');
+            notificar('Cuenta eliminada', 'Si fue un error, puedes recuperarla durante 2 días desde Cuentas.');
           };
 
           const guardarNuevaCuenta = () => {
@@ -3675,7 +3682,21 @@
                               <p className="text-sm font-bold text-slate-200 truncate">{c.icono} {c.nombre}</p>
                               <p className="text-[11px] text-slate-400">Saldo: {formatoCOP(obtenerSaldoCuenta(c.id), simboloMoneda)} · no aparece al registrar movimientos</p>
                             </div>
-                            <button onClick={() => setCuentas((prev) => prev.map((x) => (x.id === c.id ? { ...x, archivada: false } : x)))} className="shrink-0 bg-[#16382D] px-3 py-2 rounded-2xl text-[11px] font-bold text-emerald-300 border border-emerald-900/50">Reactivar</button>
+                            <button onClick={() => setCuentas((prev) => prev.map((x) => (x.id === c.id ? { ...x, archivada: false } : x)))} className="shrink-0 bg-[#16382D] px-3 py-2 rounded-2xl text-[11px] font-bold text-emerald-300 border border-emerald-900/50">Desarchivar</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {(papelera || []).some((x) => ahoraTick - x.en < PAPELERA_MS) && (
+                      <div className="mt-3">
+                        <button data-test="abrir-papelera" onClick={() => setVerPapelera(!verPapelera)} className="text-[11px] text-slate-500 font-bold">↩ Recuperar cuenta eliminada</button>
+                        {verPapelera && (papelera || []).filter((x) => ahoraTick - x.en < PAPELERA_MS).map((x) => (
+                          <div key={x.cuenta.id} data-test="cuenta-papelera" className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/30 mt-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-200 truncate">{x.cuenta.icono} {x.cuenta.nombre}</p>
+                              <p className="text-[11px] text-slate-400">Se puede recuperar hasta el {new Date(x.en + PAPELERA_MS).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                            </div>
+                            <button onClick={() => { setCuentas((prev) => (prev.some((c) => c.id === x.cuenta.id) ? prev : prev.concat([x.cuenta]))); setPapelera((prev) => (prev || []).filter((y) => y.cuenta.id !== x.cuenta.id)); notificar('Cuenta recuperada', 'La cuenta volvió a tu lista.'); }} className="shrink-0 bg-[#16382D] px-3 py-2 rounded-2xl text-[11px] font-bold text-emerald-300 border border-emerald-900/50">Recuperar</button>
                           </div>
                         ))}
                       </div>
