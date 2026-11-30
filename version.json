@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-30.8",
+  "version": "2026-11-30.9",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Al pagar tarjeta o crédito con un mensaje del banco, los intereses y seguros se calculan solos al escribir el capital"
+    "Documentos del vehículo: recordatorio con día y hora, fecha en que lo sacaste (vence a los 364 días) y foto o archivo de cada documento"
   ]
 }

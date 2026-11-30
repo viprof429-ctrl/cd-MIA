@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-11-30.8">
+    <meta name="mia-version" content="2026-11-30.9">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -624,6 +624,10 @@
           return parseFloat(s);
         };
         const diasHasta = (f) => { if (!f) return null; const a = new Date(String(f).slice(0, 10) + 'T00:00:00'); const h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((a - h) / 86400000); };
+        const fmtRec = (r) => { try { const d = new Date(r); if (isNaN(d)) return ''; const h = d.getHours(), m = d.getMinutes(); return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear() + ' a las ' + ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.'); } catch (e) { return ''; } };
+        const sumarDiaRec = (r) => { const d = new Date(r); d.setDate(d.getDate() + 1); const z = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes()); };
+        const VIGENCIA_DIAS = 364;
+        const sumarDiasYMD = (f, n) => { const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return ''; const d = new Date(+m[1], +m[2] - 1, +m[3] + n); const z = (x) => String(x).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
         const DOCS_VEH = [
           { k: 'soat', n: 'SOAT', i: '🛡️' },
           { k: 'tecno', n: 'Revisión técnico-mecánica', i: '🔧' },
@@ -688,7 +692,8 @@
           else { carro = {}; [1, 2, 3, 4, 5].forEach(d => { carro[String(d)] = pDig((pp.dias || {})[d]); }); }
           return { modo: pp.modo === 'paridad' ? 'paridad' : 'semana', carro, moto: carro, horario_carro: pp.horario || '', horario_moto: pp.horario || '', digito_moto: pp.digitoMoto || 'ultimo' };
         };
-        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta, soloVer }) => {
+        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta, soloVer, uid, plan, archivos, onArchivos }) => {
+          const [verDoc, setVerDoc] = useState(null);
           const [selId, setSelId] = React.useState(null);
           const [pest, setPest] = React.useState('resumen');
           const [editVeh, setEditVeh] = React.useState(null);
@@ -1070,13 +1075,32 @@
 
               {pest === 'docs' && (
                 <div>
-                  <p className="text-[12px] text-slate-400 mb-2">Pon la fecha de vencimiento de cada documento. MIA te muestra cuáles están por vencer (30 días o menos).</p>
-                  {DOCS_VEH.map(d => { const f = (veh.docs || {})[d.k] || ''; const e = estadoDoc(f); return (
-                    <div key={d.k} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30">
+                  <p className="text-[12px] text-slate-400 mb-2">Pon la fecha en que sacaste cada documento (MIA calcula el vencimiento) o directamente la de vencimiento y, si quieres, el día y la hora en que MIA te avise. MIA te muestra cuáles están por vencer (30 días o menos).</p>
+                  {DOCS_VEH.map(d => { const f = (veh.docs || {})[d.k] || ''; const e = estadoDoc(f); const rec = (veh.recs || {})[d.k] || ''; const sty = { width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', display: 'block', minHeight: 46 }; return (
+                    <div key={d.k} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 overflow-hidden">
                       <div className="flex justify-between items-center"><span className="text-[13px] font-bold text-slate-100">{d.i} {d.n}</span><Chip c={e.c} t={e.t} /></div>
-                      <input type="date" className={cls + ' mt-2'} value={f} onChange={ev => { const val = ev.target.value; upd(v => ({ ...v, docs: { ...(v.docs || {}), [d.k]: val } })); }} />
+                      <label className={lbl}>📄 Fecha en que lo sacaste</label>
+                      <input data-test={'saco-' + d.k} type="date" style={sty} className={cls} value={((veh.saco || {})[d.k]) || ''} onChange={ev => { const val = ev.target.value; upd(v => ({ ...v, saco: { ...(v.saco || {}), [d.k]: val }, docs: { ...(v.docs || {}), [d.k]: val ? sumarDiasYMD(val, VIGENCIA_DIAS) : ((v.docs || {})[d.k] || '') } })); }} />
+                      {((veh.saco || {})[d.k]) && (<p className="text-[10px] text-slate-400 mt-1">MIA suma {VIGENCIA_DIAS} días de vigencia y calcula el vencimiento. Si el tuyo es distinto, cámbialo abajo.</p>)}
+                      <label className={lbl}>📅 Vence el</label>
+                      <input data-test={'vence-' + d.k} type="date" style={sty} className={cls} value={f} onChange={ev => { const val = ev.target.value; upd(v => ({ ...v, docs: { ...(v.docs || {}), [d.k]: val } })); }} />
+                      <label className={lbl}>⏰ Avisarme el día y la hora</label>
+                      <input data-test={'rec-' + d.k} type="datetime-local" style={sty} className={cls} value={rec} onChange={ev => { const val = ev.target.value; try { if (val && typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission(); } catch (er) {} upd(v => ({ ...v, recs: { ...(v.recs || {}), [d.k]: val } })); }} />
+                      {rec && (<div className="flex justify-between items-center mt-1.5"><span className="text-[11px] text-[#D4AF37] font-semibold">🔔 {fmtRec(rec)}</span><button onClick={() => upd(v => { const r = { ...(v.recs || {}) }; delete r[d.k]; return { ...v, recs: r }; })} className="text-[11px] text-red-300 font-bold underline">Quitar aviso</button></div>)}
+                      <label className={lbl}>📎 Copia del documento</label>
+                      {soloVer ? (
+                        <button onClick={() => setVehiculos(v => v)} className="w-full text-center text-xs font-bold rounded-xl py-2.5 border border-emerald-700/50 text-emerald-300">📷 Foto / 📎 Archivo (MIA Oro)</button>
+                      ) : (
+                        <div data-test={'adj-' + d.k}>
+                          <AdjuntarFactura token={token} uid={uid} plan={plan} prefijo="doc_" txtAdj={'📎 ' + d.n + ' guardado'} txtSub="Subiendo documento…" archivos={archivos || []} onSubida={onArchivos}
+                            factura={(veh.files || {})[d.k] || null}
+                            setFactura={(f) => upd(v => { const fl = { ...(v.files || {}) }; if (f) fl[d.k] = f; else delete fl[d.k]; return { ...v, files: fl }; })} />
+                        </div>
+                      )}
+                      {((veh.files || {})[d.k]) && (<button onClick={() => setVerDoc((veh.files || {})[d.k])} className="w-full mt-2 text-center text-xs font-extrabold rounded-xl py-2.5 bg-[#D4AF37] text-[#0D211A]">👁️ Ver {d.n}</button>)}
                     </div>
                   ); })}
+                  {verDoc && <VisorFactura token={token} factura={verDoc} titulo="📎 Documento" onCerrar={() => setVerDoc(null)} />}
                 </div>
               )}
 
@@ -1373,7 +1397,7 @@
           return (arr || []).filter(o => o && o.name && o.metadata).map(o => ({ path: uid + '/' + o.name, bytes: Number(o.metadata.size) || 0, creado: o.created_at, tipo: (o.metadata.mimetype || '').indexOf('pdf') >= 0 ? 'pdf' : 'img' }));
         };
         // sube un archivo (foto comprimida o PDF de máx. 2 MB) y devuelve los datos para guardar en el movimiento
-        const subirFactura = async (token, uid, file, archivosActuales, plan) => {
+        const subirFactura = async (token, uid, file, archivosActuales, plan, prefijo) => {
           const esPdf = file.type === 'application/pdf';
           if (!esPdf && file.type.indexOf('image/') !== 0) return { error: 'Elige una foto o un PDF.' };
           if (plan === 'sin_acceso') return { error: 'Tu correo no tiene acceso: adquiere MIA Oro para guardar facturas.' };
@@ -1384,7 +1408,7 @@
           if (esPdf) { if (file.size > 2097152) return { error: 'El PDF pesa más de 2 MB. Toma una foto de la factura o reduce el PDF.' }; }
           else { try { blob = await comprimirImagen(file); } catch (e) { return { error: 'No pude leer esa imagen.' }; } }
           if (usado + blob.size > cupo) return { error: 'Tu almacenamiento de facturas está lleno. Borra las más antiguas para liberar espacio.', lleno: true };
-          const path = uid + '/' + Date.now() + (esPdf ? '.pdf' : '.jpg');
+          const path = uid + '/' + (prefijo || '') + Date.now() + (esPdf ? '.pdf' : '.jpg');
           const mime = esPdf ? 'application/pdf' : 'image/jpeg';
           const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET_FACT}/${path}`, { method: 'POST', headers: factHeaders(token, { 'Content-Type': mime }), body: blob });
           if (!res.ok) return { error: (res.status === 403 || res.status === 400) ? 'No se pudo guardar: tu almacenamiento de facturas está lleno o tu plan no lo permite.' : 'No se pudo subir la factura. Intenta de nuevo.', lleno: res.status === 403 };
@@ -1398,12 +1422,12 @@
           if (!res.ok) throw new Error('firma');
           const j = await res.json(); return SUPABASE_URL + '/storage/v1' + j.signedURL;
         };
-        const VisorFactura = ({ token, factura, onCerrar }) => {
+        const VisorFactura = ({ token, factura, onCerrar, titulo }) => {
           const [url, setUrl] = React.useState(''); const [err, setErr] = React.useState('');
           React.useEffect(() => { urlFactura(token, factura.path).then(setUrl).catch(() => setErr('No pude abrir la factura. Revisa tu conexión.')); }, [factura.path]);
           return (
             <div className="fixed inset-0 bg-black/80 z-[60] flex flex-col p-4" onClick={onCerrar}>
-              <div className="flex justify-between items-center mb-2"><span className="text-sm font-bold text-[#D4AF37]">🧾 Factura · {fmtBytes(factura.bytes)}</span><button className="text-white text-xl px-2" aria-label="Cerrar">✕</button></div>
+              <div className="flex justify-between items-center mb-2"><span className="text-sm font-bold text-[#D4AF37]">{titulo || '🧾 Factura'} · {fmtBytes(factura.bytes)}</span><button className="text-white text-xl px-2" aria-label="Cerrar">✕</button></div>
               <div className="flex-1 overflow-auto flex items-start justify-center" onClick={e => e.stopPropagation()}>
                 {err ? <p className="text-amber-300 text-sm mt-10">{err}</p> : !url ? <p className="text-slate-300 text-sm mt-10">Abriendo…</p> :
                   factura.tipo === 'pdf' ? <a href={url} target="_blank" rel="noopener noreferrer" className="mt-10 bg-[#D4AF37] text-[#0D211A] font-extrabold rounded-2xl px-5 py-3">Abrir el PDF</a> : <img src={url} alt="Factura" className="max-w-full rounded-xl" />}
@@ -1411,12 +1435,12 @@
             </div>
           );
         };
-        const AdjuntarFactura = ({ token, uid, plan, factura, setFactura, archivos, onSubida, diferir }) => {
+        const AdjuntarFactura = ({ token, uid, plan, factura, setFactura, archivos, onSubida, diferir, prefijo, txtAdj, txtSub }) => {
           const [subiendo, setSubiendo] = React.useState(false); const [msg, setMsg] = React.useState('');
           const elegir = async (e) => {
             const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
             setSubiendo(true); setMsg('');
-            const r = await subirFactura(token, uid, f, archivos || [], plan);
+            const r = await subirFactura(token, uid, f, archivos || [], plan, prefijo);
             setSubiendo(false);
             if (r.error) { setMsg(r.error); return; }
             if (factura && !diferir) borrarFacturaNube(token, factura.path);
@@ -1426,14 +1450,14 @@
           return (
             <div className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/40">
               {factura ? (
-                <div className="flex items-center justify-between gap-2"><span className="text-xs text-emerald-200 truncate">🧾 Factura adjunta · {fmtBytes(factura.bytes)}</span><button onClick={quitar} className="text-xs text-red-300 font-bold shrink-0">Quitar</button></div>
+                <div className="flex items-center justify-between gap-2"><span className="text-xs text-emerald-200 truncate">{txtAdj || '🧾 Factura adjunta'} · {fmtBytes(factura.bytes)}</span><button onClick={quitar} className="text-xs text-red-300 font-bold shrink-0">Quitar</button></div>
               ) : (
                 <div className="flex gap-2">
                   <label className={'flex-1 text-center text-xs font-bold rounded-xl py-2.5 border border-emerald-700/50 text-emerald-300 cursor-pointer ' + (subiendo ? 'opacity-50' : '')}>📷 Foto<input type="file" accept="image/*" capture="environment" className="hidden" disabled={subiendo} onChange={elegir} /></label>
                   <label className={'flex-1 text-center text-xs font-bold rounded-xl py-2.5 border border-emerald-700/50 text-emerald-300 cursor-pointer ' + (subiendo ? 'opacity-50' : '')}>📎 Archivo<input type="file" accept="image/*,application/pdf" className="hidden" disabled={subiendo} onChange={elegir} /></label>
                 </div>
               )}
-              {subiendo && <p className="text-[11px] text-slate-300 mt-1.5">Subiendo factura…</p>}
+              {subiendo && <p className="text-[11px] text-slate-300 mt-1.5">{txtSub || 'Subiendo factura…'}</p>}
               {msg && <p className="text-[11px] text-amber-300 font-bold mt-1.5">{msg}</p>}
               {!factura && !msg && !subiendo && <p className="text-[10px] text-slate-500 mt-1.5">La foto se reduce para que pese poco. Se guarda hasta 5 años.</p>}
             </div>
@@ -1488,7 +1512,7 @@
                   <div key={f.path} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
                     <input type="checkbox" checked={!!sel[f.path]} onChange={e => setSel({ ...sel, [f.path]: e.target.checked })} />
                     <span className="text-xl">{f.tipo === 'pdf' ? '📄' : '🧾'}</span>
-                    <div className="flex-1 min-w-0"><div className="text-[13px] font-bold text-slate-100 truncate">{f.m ? f.m.concepto : 'Sin gasto asociado'}</div><div className="text-[11px] text-slate-400">{f.fecha} · {fmtBytes(f.bytes)}{f.vieja ? ' · más de ' + ANIOS_FACT + ' años' : ''}</div></div>
+                    <div className="flex-1 min-w-0"><div className="text-[13px] font-bold text-slate-100 truncate">{f.m ? f.m.concepto : (f.path.split('/')[1] || '').indexOf('doc_') === 0 ? 'Documento de vehículo' : 'Sin gasto asociado'}</div><div className="text-[11px] text-slate-400">{f.fecha} · {fmtBytes(f.bytes)}{f.vieja ? ' · más de ' + ANIOS_FACT + ' años' : ''}</div></div>
                     <button onClick={() => setVer({ path: f.path, bytes: f.bytes, tipo: f.tipo })} className="text-xs font-bold text-emerald-300 px-1">Ver</button>
                     <button onClick={() => { if (window.confirm('¿Borrar esta factura? El gasto se queda, solo se borra el archivo.')) quitar([f]); }} className="text-slate-500 px-1">🗑️</button>
                   </div>
@@ -1550,6 +1574,28 @@
           return ymdFecha(d) + (h < 14 ? '-am' : '-pm');
         };
         const textoVence = (info) => info.dias > 1 ? 'Vence en ' + info.dias + ' días' : info.dias === 1 ? 'Vence mañana' : info.dias === 0 ? 'Vence hoy' : 'Venció hace ' + (-info.dias) + (info.dias === -1 ? ' día' : ' días');
+        const AvisosDoc = ({ avisos, onListo, onManana }) => {
+          if (!avisos.length) return null;
+          return (
+            <div className="px-4 pt-3 space-y-2">
+              {avisos.map((a) => (
+                <div key={a.veh.id + a.k + a.rec} data-test="aviso-doc" className="rounded-2xl p-3 border bg-sky-950/40 border-sky-400/50">
+                  <div className="flex items-start gap-2">
+                    <span className="text-xl">⏰</span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[13px] font-extrabold text-sky-100">{a.doc.i} {a.doc.n}{a.veh.nombre ? ' · ' + a.veh.nombre : ''}</p>
+                      <p className="text-[11px] text-slate-300">{a.fecha ? estadoDoc(a.fecha).t + ' · vence el ' + a.fecha.split('-').reverse().join('/') : 'Aún no has puesto la fecha de vencimiento'}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 mt-2.5">
+                    <button onClick={() => onListo(a)} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">Listo</button>
+                    <button onClick={() => onManana(a)} className="flex-1 bg-slate-700 text-white font-bold py-2 rounded-xl text-xs">Avísame mañana</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        };
         const AvisosPago = ({ avisos, simbolo, onPagar, onLuego, permisoNotif, onPermiso }) => {
           if (!avisos.length) return null;
           return (
@@ -2763,7 +2809,7 @@
           const planFact = acceso ? (acceso.tipo === 'vencida' ? 'gratis' : acceso.tipo) : 'completo';
           const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
           const recargarFacturas = () => { if (tokenFact && uidFact) listarFacturas(tokenFact, uidFact).then(setArchivosFact).catch(() => {}); };
-          useEffect(() => { if (tab === 'movs' && tokenFact) recargarFacturas(); }, [tab, !!tokenFact]);
+          useEffect(() => { if ((tab === 'movs' || tab === 'multi') && tokenFact) recargarFacturas(); }, [tab, !!tokenFact]);
           const [destinoTercero, setDestinoTercero] = useState('mov'); // mov | cxc | cxp
           const [modoTercero, setModoTercero] = useState(null); // null | 'nuevo' | 'editar'
           const [tcf, setTcf] = useState({ cc: '', nombre: '', telefono: '', correo: '' });
@@ -3088,6 +3134,21 @@
               try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); new Notification('MIA · ' + textoVence(a.info), { body: a.cuenta.nombre + ': pago del ' + a.info.due.getDate() + '/' + (a.info.due.getMonth() + 1) + '. Entra a MIA y marca "Ya pagué" cuando lo hagas.', icon: 'mia-apple-touch-icon-180.png', tag: k }); } catch (e) {}
             });
           }, [avisosKey, permisoNotif]);
+          const leerRecOk = () => { try { return JSON.parse(localStorage.getItem('mia_rec_ok') || '{}'); } catch (e) { return {}; } };
+          const avisosDoc = [];
+          (vehiculos || []).forEach((v) => DOCS_VEH.forEach((d) => {
+            const rec = (v.recs || {})[d.k];
+            if (rec && new Date(rec).getTime() <= ahoraD.getTime() && !leerRecOk()[v.id + '|' + d.k + '|' + rec]) avisosDoc.push({ veh: v, k: d.k, doc: d, rec, fecha: (v.docs || {})[d.k] || '' });
+          }));
+          const avisosDocKey = avisosDoc.map((a) => a.veh.id + a.k + a.rec).join(',');
+          useEffect(() => {
+            avisosDoc.forEach((a) => {
+              const k = 'mia_rec_notif_' + a.veh.id + '_' + a.k + '_' + a.rec;
+              try { if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || localStorage.getItem(k)) return; localStorage.setItem(k, '1'); new Notification('MIA · ' + a.doc.n, { body: (a.veh.nombre || 'Tu vehículo') + ': ' + (a.fecha ? estadoDoc(a.fecha).t : 'revisa este documento') + '. Entra a MIA para verlo.', tag: k }); } catch (e) {}
+            });
+          }, [avisosDocKey]);
+          const cerrarAvisoDoc = (a) => { const d = leerRecOk(); d[a.veh.id + '|' + a.k + '|' + a.rec] = 1; try { localStorage.setItem('mia_rec_ok', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
+          const mananaAvisoDoc = (a) => { setVehiculos((prev) => prev.map((v) => v.id === a.veh.id ? { ...v, recs: { ...(v.recs || {}), [a.k]: sumarDiaRec(a.rec) } } : v)); setAhoraTick(Date.now()); };
           const posponerAviso = (c, info) => { const d = leerDescartes(); d[c.id] = turnoActual + '|' + info.clave; try { localStorage.setItem('mia_pago_desc', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
           const abrirPago = (c, info) => { if (gratis) { pedirOro('Registrar pagos de tarjetas y créditos con avisos.'); return; } setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoInteres(''); setPagoOrigen(''); };
           const confirmarPago = (registrar) => {
@@ -3719,6 +3780,7 @@
                 </div>
               </div>
 
+              <AvisosDoc avisos={avisosDoc} onListo={cerrarAvisoDoc} onManana={mananaAvisoDoc} />
               <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
@@ -3954,7 +4016,7 @@
                       <CajaFuerteVista caja={cajaFuerte} setCaja={gratis ? soloVer('Guardar o cambiar claves en la Caja Fuerte.') : setCajaFuerte} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'vehiculo' && (
-                      <VehiculoVista soloVer={gratis} vehiculos={vehiculos} setVehiculos={gratis ? soloVer('Registrar tanqueos, mantenimientos y gastos del vehículo.') : setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => { if (gratis) { soloVer('Registrar gastos del vehículo.')(); return; } setMovimientos(prev => [m, ...prev]); }} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onTarjeta={recordarTarjeta} onVolver={() => setMultiSub(null)} />
+                      <VehiculoVista soloVer={gratis} vehiculos={vehiculos} setVehiculos={gratis ? soloVer('Registrar tanqueos, mantenimientos y gastos del vehículo.') : setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => { if (gratis) { soloVer('Registrar gastos del vehículo.')(); return; } setMovimientos(prev => [m, ...prev]); }} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onTarjeta={recordarTarjeta} onVolver={() => setMultiSub(null)} uid={uidFact} plan={planFact} archivos={archivosFact || []} onArchivos={recargarFacturas} />
                     )}
                     {multiSub === 'juegos' && (!juegoActual ? (
                       <div>
