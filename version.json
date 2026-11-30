@@ -1,7 +1,8 @@
 {
-  "version": "2026-11-29.4",
+  "version": "2026-11-30.1",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Ajustar saldo ahora es más fácil: escribes cuánto tienes realmente hoy en el banco y MIA calcula el ajuste, sin perder tus movimientos"
+    "Ahora puedes eliminar cuentas que nunca tuvieron movimientos (con 2 días para recuperarlas) y archivar las que sí los tuvieron",
+    "Las cuentas archivadas se pueden desarchivar cuando quieras"
   ]
 }
