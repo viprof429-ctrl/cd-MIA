@@ -1467,11 +1467,13 @@
           { v: 'Ahorros', e: '🏦', n: 'Cuenta de ahorros' },
           { v: 'Corriente', e: '🏦', n: 'Cuenta corriente' },
           { v: 'Bajo costo', e: '📱', n: 'Cuenta de bajo costo' },
-          { v: 'Crédito', e: '🏛️', n: 'Crédito', pasivo: true },
-          { v: 'Tarjeta de crédito', e: '💳', n: 'Tarjeta de crédito', pasivo: true },
+          { v: 'Crédito', e: '🏛️', n: 'Crédito (préstamo)', pasivo: true, prestamo: true },
+          { v: 'Tarjeta de crédito', e: '💳', n: 'Tarjeta de crédito', pasivo: true, cupo: true },
+          { v: 'Crédito rotativo', e: '🔁', n: 'Crédito rotativo', pasivo: true, cupo: true },
           { v: 'Otro', e: '🗂️', n: 'Otro' }
         ];
-        const esPasivo = (c) => !!c && (c.tipo === 'Crédito' || c.tipo === 'Tarjeta de crédito');
+        const esTipoPasivo = (t) => t === 'Crédito' || t === 'Tarjeta de crédito' || t === 'Crédito rotativo';
+        const esPasivo = (c) => !!c && esTipoPasivo(c.tipo);
         const iconoTipoCuenta = (tipo) => { const x = TIPOS_CUENTA.find((t) => t.v === tipo); return x ? x.e : (tipo === 'Efectivo' ? '💵' : tipo === 'Billetera' ? '📱' : '🏦'); };
         const pad2 = (n) => String(n).padStart(2, '0');
         const ymdFecha = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
@@ -1604,7 +1606,7 @@
           const efectivo = []; const bancos = []; const pasCta = [];
           (cuentas || []).forEach((c) => {
             const s = saldoDe(c.id);
-            if (c.tipo === 'Crédito' || c.tipo === 'Tarjeta de crédito') { if (s < 0) pasCta.push({ n: c.nombre + ' (' + c.tipo.toLowerCase() + ')', v: -s }); else if (s > 0) bancos.push({ n: c.nombre + ' (saldo a favor)', v: s }); }
+            if (esTipoPasivo(c.tipo)) { if (s < 0) pasCta.push({ n: c.nombre + ' (' + c.tipo.toLowerCase() + ')', v: -s }); else if (s > 0) bancos.push({ n: c.nombre + ' (saldo a favor)', v: s }); }
             else if (s < 0) pasCta.push({ n: c.nombre + ' (sobregiro)', v: -s });
             else if (c.tipo === 'Efectivo') efectivo.push({ n: c.nombre, v: s });
             else bancos.push({ n: c.nombre, v: s });
@@ -1783,7 +1785,7 @@
           const [form, setForm] = React.useState(null);
           const [accion, setAccion] = React.useState(null); // {id, tipo:'valor'|'venta', valor, cuentaId, fecha}
           const [verVendidos, setVerVendidos] = React.useState(false);
-          const cuentasOk = (cuentas || []).filter((c) => c.tipo !== 'Crédito' && c.tipo !== 'Tarjeta de crédito' && !c.archivada);
+          const cuentasOk = (cuentas || []).filter((c) => !esTipoPasivo(c.tipo) && !c.archivada);
           const activos = (bienes || []).filter((b) => !b.vendido);
           const vendidos = (bienes || []).filter((b) => b.vendido);
           const total = activos.reduce((a, b) => a + (Number(b.valor) || 0), 0);
@@ -1924,7 +1926,7 @@
           const NOMBRES = { mes: 'Este mes', mesAnt: 'Mes anterior', elegirMes: 'Elegir otro mes', quincena: 'Una quincena (1-15 o 16-fin)', anio: 'Este año', rango: 'Rango de fechas' };
           const todas = cuentaId === 'todas';
           const cta = todas ? null : (cuentas || []).find((c) => c.id === cuentaId);
-          const pas = !!cta && (cta.tipo === 'Crédito' || cta.tipo === 'Tarjeta de crédito');
+          const pas = !!cta && esTipoPasivo(cta.tipo);
           const deCuenta = (movimientos || []).filter((x) => todas || x.cuentaId === cuentaId);
           const val = (x) => Number(x.valor) || 0;
           const neto = (x) => (x.tipo === 'Ingreso' ? val(x) : -val(x));
@@ -2761,6 +2763,8 @@
           const [nuevoDia, setNuevoDia] = useState('');
           const [editCtaTipo, setEditCtaTipo] = useState('Ahorros');
           const [editCtaDia, setEditCtaDia] = useState('');
+          const [editMontoRef, setEditMontoRef] = useState('');
+          const [nuevoMontoRef, setNuevoMontoRef] = useState('');
           const [pagoModal, setPagoModal] = useState(null);
           const [verEstados, setVerEstados] = useState(false);
           const [verMovCuenta, setVerMovCuenta] = useState(false);
@@ -3013,7 +3017,7 @@
             const nuevoMonto = realHoy - flujoMov;
             const diaEd = Math.min(31, Math.max(1, parseInt(editCtaDia, 10) || 0));
             if (pasivoSel && !(parseInt(editCtaDia, 10) >= 1 && parseInt(editCtaDia, 10) <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, ...(tipoSel && tipoSel.cupo ? { cupo: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { cupo: undefined }), ...(tipoSel && tipoSel.prestamo ? { prestamoInicial: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { prestamoInicial: undefined }), tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo ajustado', 'MIA ajustó el saldo inicial para que el saldo actual sea el que escribiste.');
@@ -3049,8 +3053,8 @@
               notificar('Falta el nombre', 'Ingresa el nombre del banco o cuenta.');
               return;
             }
-            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: tipoN.e, ...(tipoN.pasivo ? { diaPago: diaN, inicioAvisos: inicioAvisos(diaN, new Date()), pagados: [] } : {}), ...(nuevaTarjeta.length === 4 ? { tarjetas: [nuevaTarjeta] } : {}) }]);
-            setNuevoNombre(''); setNuevaTarjeta(''); setNuevoDia(''); setNuevoTipo('Ahorros');
+            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: tipoN.e, ...(tipoN.pasivo ? { diaPago: diaN, inicioAvisos: inicioAvisos(diaN, new Date()), pagados: [] } : {}), ...(tipoN.cupo && obtenerNumeroLimpio(nuevoMontoRef) > 0 ? { cupo: obtenerNumeroLimpio(nuevoMontoRef) } : {}), ...(tipoN.prestamo && obtenerNumeroLimpio(nuevoMontoRef) > 0 ? { prestamoInicial: obtenerNumeroLimpio(nuevoMontoRef) } : {}), ...(nuevaTarjeta.length === 4 ? { tarjetas: [nuevaTarjeta] } : {}) }]);
+            setNuevoNombre(''); setNuevaTarjeta(''); setNuevoDia(''); setNuevoMontoRef(''); setNuevoTipo('Ahorros');
             setNuevoSaldoInitDisplay('');
             setModalNuevaCuenta(false);
           };
@@ -3663,12 +3667,31 @@
                               {c.diaPago && <button onClick={() => abrirPago(c, infoPago)} className="shrink-0 bg-[#10B981] text-[#0D211A] font-extrabold px-3 py-1.5 rounded-xl text-[11px]">Registrar pago</button>}
                             </div>
                           )}
+                          {pas && (() => {
+                            const esPrest = c.tipo === 'Crédito';
+                            const base = Number(esPrest ? c.prestamoInicial : c.cupo) || 0;
+                            const deuda = Math.max(0, -saldoActual);
+                            if (!base) return <p className="text-[11px] text-amber-300/90">{esPrest ? 'Toca Modificar para agregar el préstamo inicial.' : 'Toca Modificar para agregar el cupo.'}</p>;
+                            const pct = esPrest ? Math.min(100, Math.round(Math.max(0, base - deuda) * 100 / base)) : Math.min(100, Math.round(deuda * 100 / base));
+                            const alto = !esPrest && pct >= 80;
+                            return (
+                              <div data-test="barra-cupo">
+                                <div className="flex justify-between text-[11px] text-slate-300 mb-1">
+                                  {esPrest
+                                    ? <><span>Préstamo inicial: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Pagado a capital: <b className="text-emerald-300">{formatoCOP(Math.max(0, base - deuda), simboloMoneda)}</b> ({pct}%)</span></>
+                                    : <><span>Cupo: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Disponible: <b className={deuda > base ? 'text-red-300' : 'text-emerald-300'}>{deuda > base ? 'cupo excedido' : formatoCOP(base - deuda, simboloMoneda)}</b></span></>}
+                                </div>
+                                <div className="h-2 rounded-full bg-[#0D211A] overflow-hidden"><div style={{ width: pct + '%' }} className={'h-full rounded-full ' + (esPrest ? 'bg-emerald-400' : (alto ? 'bg-red-400' : 'bg-[#D4AF37]'))}></div></div>
+                                {!esPrest && <p className="text-[10px] text-slate-400 mt-1">Usado {pct}% · baja con tus compras y sube con los abonos a capital.</p>}
+                              </div>
+                            );
+                          })()}
                           <div className="flex justify-between items-center pt-2 border-t border-emerald-900/40">
                             <div>
                               <span className="text-[10px] font-bold text-slate-400">{pas ? 'Deuda de arranque' : t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
                               <p className="text-[14px] font-bold text-slate-200">{formatoCOP(pas ? Math.abs(c.saldoInicial) : c.saldoInicial, simboloMoneda)}</p>
                             </div>
-                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay((obtenerSaldoCuenta(c.id) < 0 && !esPasivo(c) ? '-' : '') + formatearInputEnVivo(Math.abs(obtenerSaldoCuenta(c.id)))); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
+                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay((obtenerSaldoCuenta(c.id) < 0 && !esPasivo(c) ? '-' : '') + formatearInputEnVivo(Math.abs(obtenerSaldoCuenta(c.id)))); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setEditMontoRef(formatearInputEnVivo(c.tipo === 'Crédito' ? (c.prestamoInicial || '') : (c.cupo || ''))); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
                           </div>
                         </div>
                       );
@@ -3916,6 +3939,12 @@
                         <input type="text" inputMode="numeric" placeholder="Ej: 15" value={editCtaDia} onChange={(e) => setEditCtaDia(e.target.value.replace(/\D/g, '').slice(0, 2))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                       </div>
                     )}
+                    {((TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).cupo || (TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).prestamo) && (
+                        <div className="mt-3">
+                          <label className="text-xs font-semibold text-emerald-300 block mb-1">{(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).cupo ? '💳 Cupo total (el máximo que puedes usar):' : '🏛️ Préstamo inicial (lo que te prestaron):'}</label>
+                          <input data-test="monto-ref-edit" type="text" inputMode="numeric" placeholder="Ej: 10.000.000" value={editMontoRef} onChange={(e) => setEditMontoRef(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                        </div>
+                    )}
                     {cuentaAEditar && (() => {
                       const pasE = !!(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).pasivo;
                       const actE = obtenerSaldoCuenta(cuentaAEditar.id);
@@ -4013,6 +4042,12 @@
                         <input type="text" inputMode="numeric" placeholder="Ej: 15" value={nuevoDia} onChange={(e) => setNuevoDia(e.target.value.replace(/\D/g, '').slice(0, 2))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                         <p className="text-[10px] text-slate-400 mt-1">MIA te avisa desde el día anterior y el mismo día a las 8 am y a las 2 pm, hasta que marques que pagaste.</p>
                       </div>
+                    )}
+                    {((TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).cupo || (TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).prestamo) && (
+                        <div className="mt-3">
+                          <label className="text-xs font-semibold text-emerald-300 block mb-1">{(TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).cupo ? '💳 Cupo total (el máximo que puedes usar):' : '🏛️ Préstamo inicial (lo que te prestaron):'}</label>
+                          <input data-test="monto-ref-nuevo" type="text" inputMode="numeric" placeholder="Ej: 10.000.000" value={nuevoMontoRef} onChange={(e) => setNuevoMontoRef(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                        </div>
                     )}
                     <div>
                       <input type="text" inputMode="numeric" placeholder="Últimos 4 dígitos de la tarjeta (opcional)" value={nuevaTarjeta} onChange={(e) => setNuevaTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
