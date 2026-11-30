@@ -1554,17 +1554,22 @@
           const [periodo, setPeriodo] = React.useState('mes');
           const hoyD = new Date();
           const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          const [mesSel, setMesSel] = React.useState(ymd(hoyD).slice(0, 7));
+          const [quin, setQuin] = React.useState(hoyD.getDate() <= 15 ? '1' : '2');
+          const finMes = String(new Date(Number(mesSel.slice(0, 4)), Number(mesSel.slice(5, 7)), 0).getDate()).padStart(2, '0');
           const [desde, setDesde] = React.useState(ymd(new Date(hoyD.getFullYear(), hoyD.getMonth(), 1)));
           const [hasta, setHasta] = React.useState(ymd(hoyD));
           const rango = (() => {
             const y = hoyD.getFullYear(), m = hoyD.getMonth();
             if (periodo === 'mes') return [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))];
             if (periodo === 'mesAnt') return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
+            if (periodo === 'elegirMes') return [mesSel + '-01', mesSel + '-' + finMes];
+            if (periodo === 'quincena') return quin === '1' ? [mesSel + '-01', mesSel + '-15'] : [mesSel + '-16', mesSel + '-' + finMes];
             if (periodo === 'anio') return [y + '-01-01', y + '-12-31'];
             if (periodo === 'anioAnt') return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
             return [desde, hasta];
           })();
-          const NOMBRE_PERIODO = { mes: 'Este mes', mesAnt: 'Mes anterior', anio: 'Este año', anioAnt: 'Año anterior', rango: 'Personalizado' };
+          const NOMBRE_PERIODO = { mes: 'Este mes', mesAnt: 'Mes anterior', elegirMes: 'Elegir otro mes', quincena: 'Una quincena (1-15 o 16-fin)', anio: 'Este año', anioAnt: 'Año anterior', rango: 'Personalizado' };
           const val = (m) => Number(m.valor) || 0;
           const reales = (movimientos || []).filter((m) => !m.transferencia);
           const enRango = (m, a, b) => String(m.fecha || '') >= a && String(m.fecha || '') <= b;
@@ -1683,6 +1688,17 @@
                   <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold mb-2">
                     {Object.keys(NOMBRE_PERIODO).map((k) => <option key={k} value={k}>{NOMBRE_PERIODO[k]}</option>)}
                   </select>
+                  {(periodo === 'elegirMes' || periodo === 'quincena') && (
+                    <div className="flex gap-2 mb-2">
+                      <input type="month" value={mesSel} onChange={(e) => e.target.value && setMesSel(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" />
+                      {periodo === 'quincena' && (
+                        <select value={quin} onChange={(e) => setQuin(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs">
+                          <option value="1">1ª quincena (1 al 15)</option>
+                          <option value="2">2ª quincena (16 al fin)</option>
+                        </select>
+                      )}
+                    </div>
+                  )}
                   {periodo === 'rango' && (
                     <div className="flex gap-2 mb-2">
                       <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" />
@@ -1894,11 +1910,16 @@
           const [desde, setDesde] = React.useState(ymd(new Date(hoyD.getFullYear(), hoyD.getMonth(), 1)));
           const [hasta, setHasta] = React.useState(ymd(hoyD));
           const [filtro, setFiltro] = React.useState('todos');
+          const [mesSel, setMesSel] = React.useState(ymd(hoyD).slice(0, 7));
+          const [quin, setQuin] = React.useState(hoyD.getDate() <= 15 ? '1' : '2');
           const y = hoyD.getFullYear(), m = hoyD.getMonth();
           const rango = periodo === 'mes' ? [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))]
             : periodo === 'mesAnt' ? [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))]
-            : periodo === 'anio' ? [y + '-01-01', y + '-12-31'] : [desde, hasta];
-          const NOMBRES = { mes: 'Este mes', mesAnt: 'Mes anterior', anio: 'Este año', rango: 'Rango de fechas' };
+            : periodo === 'anio' ? [y + '-01-01', y + '-12-31']
+            : periodo === 'elegirMes' ? [mesSel + '-01', mesSel + '-' + String(new Date(Number(mesSel.slice(0, 4)), Number(mesSel.slice(5, 7)), 0).getDate()).padStart(2, '0')]
+            : periodo === 'quincena' ? (quin === '1' ? [mesSel + '-01', mesSel + '-15'] : [mesSel + '-16', mesSel + '-' + String(new Date(Number(mesSel.slice(0, 4)), Number(mesSel.slice(5, 7)), 0).getDate()).padStart(2, '0')])
+            : [desde, hasta];
+          const NOMBRES = { mes: 'Este mes', mesAnt: 'Mes anterior', elegirMes: 'Elegir otro mes', quincena: 'Una quincena (1-15 o 16-fin)', anio: 'Este año', rango: 'Rango de fechas' };
           const todas = cuentaId === 'todas';
           const cta = todas ? null : (cuentas || []).find((c) => c.id === cuentaId);
           const pas = !!cta && (cta.tipo === 'Crédito' || cta.tipo === 'Tarjeta de crédito');
@@ -1944,6 +1965,17 @@
               <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-2.5 border border-emerald-900/40 text-xs font-semibold mb-2">
                 {Object.keys(NOMBRES).map((k) => <option key={k} value={k}>{NOMBRES[k]}</option>)}
               </select>
+              {(periodo === 'elegirMes' || periodo === 'quincena') && (
+                <div className="flex gap-2 mb-2">
+                  <input type="month" value={mesSel} onChange={(e) => e.target.value && setMesSel(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" />
+                  {periodo === 'quincena' && (
+                    <select value={quin} onChange={(e) => setQuin(e.target.value)} className="flex-1 bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs">
+                      <option value="1">1ª quincena (1 al 15)</option>
+                      <option value="2">2ª quincena (16 al fin)</option>
+                    </select>
+                  )}
+                </div>
+              )}
               {periodo === 'rango' && (
                 <div className="flex gap-2 mb-2">
                   <div className="flex-1"><label className="text-[10px] text-slate-400">Desde</label><input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-2.5 border border-emerald-900/40 text-xs" /></div>
