@@ -1537,6 +1537,8 @@
         };
 
         // ===== Estados financieros: estado de resultados y balance general (estructura del Plan Único de Cuentas) =====
+        // Un movimiento cuenta para el saldo de su cuenta; si el usuario fijó una fecha de arranque, solo los de esa fecha en adelante.
+        const cuentaMov = (c, m) => !c || !c.corteManual || String(m.fecha || '') >= String(c.fechaSaldoInicial || '');
         const CAT_ING_FUERA = ['Abono de Terceros', 'Préstamo de Terceros'];
         const CAT_GAS_FUERA = ['Préstamos a Clientes', 'Pago a Terceros'];
         const CLASES_BIEN = [
@@ -1923,7 +1925,7 @@
           const todas = cuentaId === 'todas';
           const cta = todas ? null : (cuentas || []).find((c) => c.id === cuentaId);
           const pas = !!cta && (cta.tipo === 'Crédito' || cta.tipo === 'Tarjeta de crédito');
-          const deCuenta = (movimientos || []).filter((x) => todas || x.cuentaId === cuentaId);
+          const deCuenta = (movimientos || []).filter((x) => (todas || x.cuentaId === cuentaId) && cuentaMov((cuentas || []).find((q) => q.id === x.cuentaId), x));
           const val = (x) => Number(x.valor) || 0;
           const neto = (x) => (x.tipo === 'Ingreso' ? val(x) : -val(x));
           const base = todas ? (cuentas || []).reduce((a, c) => a + (Number(c.saldoInicial) || 0), 0) : (Number(cta && cta.saldoInicial) || 0);
@@ -2788,8 +2790,8 @@
           const obtenerSaldoCuenta = (cuentaId) => {
             const c = cuentas.find((item) => item.id === cuentaId);
             if (!c) return 0;
-            const ing = movimientos.filter((m) => m.cuentaId === cuentaId && m.tipo === 'Ingreso').reduce((acc, m) => acc + m.valor, 0);
-            const gas = movimientos.filter((m) => m.cuentaId === cuentaId && m.tipo === 'Gasto').reduce((acc, m) => acc + m.valor, 0);
+            const ing = movimientos.filter((m) => m.cuentaId === cuentaId && m.tipo === 'Ingreso' && cuentaMov(c, m)).reduce((acc, m) => acc + m.valor, 0);
+            const gas = movimientos.filter((m) => m.cuentaId === cuentaId && m.tipo === 'Gasto' && cuentaMov(c, m)).reduce((acc, m) => acc + m.valor, 0);
             return (c.saldoInicial || 0) + ing - gas;
           };
 
@@ -3005,7 +3007,7 @@
             const nuevoMonto = pasivoSel ? -Math.abs(montoEd) : montoEd;
             const diaEd = Math.min(31, Math.max(1, parseInt(editCtaDia, 10) || 0));
             if (pasivoSel && !(parseInt(editCtaDia, 10) >= 1 && parseInt(editCtaDia, 10) <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, corteManual: true, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo Actualizado', 'El saldo inicial y su fecha han sido modificados.');
