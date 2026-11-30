@@ -1,9 +1,9 @@
 {
-  "version": "2026-11-29.1",
+  "version": "2026-11-29.2",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Adjunta la foto o el PDF de tus facturas y comprobantes; MIA los guarda hasta 5 años y te avisa cuando se esté llenando el espacio",
-    "Al pegar el mensaje del banco, MIA reconoce la cuenta, el comercio y quién te pagó, también en ingresos",
-    "Al crear una cuenta puedes poner los últimos 4 dígitos de la tarjeta para que MIA identifique el banco"
+    "Nuevo en Reportes: estados financieros (resultados y balance general) y movimientos por banco, por mes, quincena o los días que elijas",
+    "Registra tus bienes e inversiones (casa, vehículo, CDT, equipos) y mira tu patrimonio completo",
+    "Las cuentas ahora tienen tipo (ahorros, crédito, tarjeta…) y MIA te avisa la fecha de pago de tus deudas, separando capital e intereses"
   ]
 }
