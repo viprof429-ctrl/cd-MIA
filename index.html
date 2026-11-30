@@ -2213,23 +2213,23 @@
           const [logoGlobal, setLogoGlobal] = useState(null);
           const [listaUsuariosCloud, setListaUsuariosCloud] = useState([]);
 
-          const [cuentas, setCuentas] = useState(CUENTAS_BASE);
-          const [movimientos, setMovimientos] = useState([]);
-          const [cuentasPorCobrar, setCuentasPorCobrar] = useState([]);
-          const [cuentasPorPagar, setCuentasPorPagar] = useState([]);
-          const [terceros, setTerceros] = useState([]);
-          const [nombreUsuario, setNombreUsuario] = useState('');
-          const [nombreOmitido, setNombreOmitido] = useState(false);
-          const [fotoUsuario, setFotoUsuario] = useState('');
+          const [cuentas, setCuentasRaw] = useState(CUENTAS_BASE);
+          const [movimientos, setMovimientosRaw] = useState([]);
+          const [cuentasPorCobrar, setCuentasPorCobrarRaw] = useState([]);
+          const [cuentasPorPagar, setCuentasPorPagarRaw] = useState([]);
+          const [terceros, setTercerosRaw] = useState([]);
+          const [nombreUsuario, setNombreUsuarioRaw] = useState('');
+          const [nombreOmitido, setNombreOmitidoRaw] = useState(false);
+          const [fotoUsuario, setFotoUsuarioRaw] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
           const [juegoActual, setJuegoActual] = useState(null);
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
-          const [vehiculos, setVehiculos] = useState([]);
-          const [bienes, setBienes] = useState([]);
-          const [papelera, setPapelera] = useState([]);
+          const [vehiculos, setVehiculosRaw] = useState([]);
+          const [bienes, setBienesRaw] = useState([]);
+          const [papelera, setPapeleraRaw] = useState([]);
           const [verPapelera, setVerPapelera] = useState(false);
           const [verBienes, setVerBienes] = useState(false);
-          const [cajaFuerte, setCajaFuerte] = useState(null);
+          const [cajaFuerte, setCajaFuerteRaw] = useState(null);
           const [modalLogoCuenta, setModalLogoCuenta] = useState(null); // id de la cuenta
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
@@ -2241,6 +2241,28 @@
           const [errorCarga, setErrorCarga] = useState(false);
           const [avisoLogin, setAvisoLogin] = useState('');
           const datosCargadosRef = useRef(false);
+          // Modo solo lectura: con la prueba vencida el cliente ve sus datos pero no puede modificarlos
+          const lecturaRef = useRef(false);
+          const avisoLecturaRef = useRef(0);
+          const protegerLectura = (raw) => (v) => {
+            if (lecturaRef.current && datosCargadosRef.current) {
+              if (Date.now() - avisoLecturaRef.current > 4000) { avisoLecturaRef.current = Date.now(); notificar('Solo lectura', 'Tu prueba gratis terminó: puedes ver tus datos, pero para modificarlos adquiere MIA (pago único).'); }
+              return;
+            }
+            raw(v);
+          };
+          const setCuentas = protegerLectura(setCuentasRaw);
+          const setMovimientos = protegerLectura(setMovimientosRaw);
+          const setCuentasPorCobrar = protegerLectura(setCuentasPorCobrarRaw);
+          const setCuentasPorPagar = protegerLectura(setCuentasPorPagarRaw);
+          const setTerceros = protegerLectura(setTercerosRaw);
+          const setNombreUsuario = protegerLectura(setNombreUsuarioRaw);
+          const setNombreOmitido = protegerLectura(setNombreOmitidoRaw);
+          const setFotoUsuario = protegerLectura(setFotoUsuarioRaw);
+          const setVehiculos = protegerLectura(setVehiculosRaw);
+          const setBienes = protegerLectura(setBienesRaw);
+          const setPapelera = protegerLectura(setPapeleraRaw);
+          const setCajaFuerte = protegerLectura(setCajaFuerteRaw);
 
           const t = T[idiomaSeleccionado] || T['Español'];
           const esSuperAdmin = sesion?.user?.email?.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
@@ -2401,7 +2423,7 @@
           }, [sesion]);
 
           useEffect(() => {
-            if (sesion && sesion.access_token && datosCargados) {
+            if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
                 cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
@@ -2529,6 +2551,8 @@
           const [verFacturas, setVerFacturas] = useState(false);
           const [visorFact, setVisorFact] = useState(null);
           const [editFactura, setEditFactura] = useState(null);
+          lecturaRef.current = !!(acceso && acceso.tipo === 'vencida');
+          const soloLectura = lecturaRef.current;
           const planFact = acceso ? acceso.tipo : 'completo';
           const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
           const recargarFacturas = () => { if (tokenFact && uidFact) listarFacturas(tokenFact, uidFact).then(setArchivosFact).catch(() => {}); };
@@ -3342,7 +3366,7 @@
             );
           }
 
-          if (acceso && (acceso.tipo === 'vencida' || acceso.tipo === 'sin_acceso')) {
+          if (acceso && acceso.tipo === 'sin_acceso') {
             const vencida = acceso.tipo === 'vencida';
             return (
               <div className="flex flex-col h-full bg-[#0D211A] justify-center items-center p-4 w-full text-slate-100 overflow-y-auto">
@@ -3407,6 +3431,12 @@
                     <button onClick={guardarNombre} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm">Guardar</button>
                     <button onClick={omitirNombre} className="w-full text-xs text-emerald-300 font-semibold hover:underline">Ahora no</button>
                   </div>
+                </div>
+              )}
+              {soloLectura && (
+                <div data-test="banner-lectura" className="bg-[#D4AF37] text-[#0D211A] text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
+                  <span>🔒 Tu prueba terminó: solo puedes ver tus datos</span>
+                  <a href={URL_COMPRA} target="_blank" rel="noopener" className="bg-[#0D211A] text-[#D4AF37] px-3 py-1 rounded-lg shrink-0">Adquirir</a>
                 </div>
               )}
               {acceso && acceso.tipo === 'prueba' && (
