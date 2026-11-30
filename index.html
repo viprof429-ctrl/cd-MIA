@@ -663,7 +663,7 @@
           else { carro = {}; [1, 2, 3, 4, 5].forEach(d => { carro[String(d)] = pDig((pp.dias || {})[d]); }); }
           return { modo: pp.modo === 'paridad' ? 'paridad' : 'semana', carro, moto: carro, horario_carro: pp.horario || '', horario_moto: pp.horario || '', digito_moto: pp.digitoMoto || 'ultimo' };
         };
-        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta }) => {
+        const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta, soloVer }) => {
           const [selId, setSelId] = React.useState(null);
           const [pest, setPest] = React.useState('resumen');
           const [editVeh, setEditVeh] = React.useState(null);
@@ -683,7 +683,7 @@
           const filaCiudad = veh && veh.picoCiudad && veh.picoCiudad !== 'personal' && ciudades ? ciudades.find(c => c.clave === veh.picoCiudad) : null;
           React.useEffect(() => {
             if (filaCiudad && veh && JSON.stringify(filaCiudad.reglas) !== JSON.stringify(veh.picoSnap)) {
-              setVehiculos(prev => prev.map(v => v.id === veh.id ? { ...v, picoSnap: filaCiudad.reglas } : v));
+              if (!soloVer) setVehiculos(prev => prev.map(v => v.id === veh.id ? { ...v, picoSnap: filaCiudad.reglas } : v));
             }
           }, [filaCiudad && JSON.stringify(filaCiudad.reglas), veh && veh.id]);
           const cls = 'w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20';
@@ -1566,7 +1566,7 @@
           { v: 'Otros activos', e: '📦', g: 'otros', ayuda: 'Cualquier otro bien de valor' }
         ];
         const costoBien = (b) => Number(b.costo) || 0;
-        const EstadosFinancierosVista = ({ movimientos, cuentas, cxc, cxp, bienes, saldoDe, simbolo, onVolver, onBienes }) => {
+        const EstadosFinancierosVista = ({ movimientos, cuentas, cxc, cxp, bienes, saldoDe, simbolo, onVolver, onBienes, bloquearExport }) => {
           const [vista, setVista] = React.useState('resultados');
           const [periodo, setPeriodo] = React.useState('mes');
           const hoyD = new Date();
@@ -1782,8 +1782,8 @@
                 </div>
               )}
               <div className="flex gap-2 mt-4">
-                <button onClick={pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
-                <button onClick={csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
+                <button onClick={bloquearExport || pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
+                <button onClick={bloquearExport || csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
               </div>
               <p className="text-[10px] text-slate-500 mt-3">Informe personal con los datos que registras en MIA. No es un documento contable oficial.</p>
             </div>
@@ -1919,7 +1919,7 @@
         };
 
         // ===== Reporte: movimientos de una cuenta o banco en un rango de fechas =====
-        const MovimientosCuentaVista = ({ movimientos, cuentas, simbolo, onVolver }) => {
+        const MovimientosCuentaVista = ({ movimientos, cuentas, simbolo, onVolver, bloquearExport }) => {
           const hoyD = new Date();
           const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
           const [cuentaId, setCuentaId] = React.useState((cuentas && cuentas[0] && cuentas[0].id) || 'todas');
@@ -2025,8 +2025,8 @@
                 </div>
               ))}
               <div className="flex gap-2 mt-4">
-                <button onClick={pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
-                <button onClick={csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
+                <button onClick={bloquearExport || pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
+                <button onClick={bloquearExport || csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
               </div>
               <p className="text-[10px] text-slate-500 mt-3">Informe personal con lo que registras en MIA; no reemplaza el extracto oficial de tu banco.</p>
             </div>
@@ -2713,6 +2713,7 @@
           const gratis = !!(acceso && (acceso.tipo === 'gratis' || acceso.tipo === 'vencida'));
           const pedirOro = (que) => notificar('Función de MIA Oro 🥇', (que ? que + '\n\n' : '') + 'Adquiere MIA Oro (pago único USD 5) para usarla sin límites.');
           const inicioMesISO = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01'; })();
+          const soloVer = (que) => () => { pedirOro(que + ' En MIA Gratis solo puedes verlo.'); };
           const LIM_CUENTAS_GRATIS = 3, LIM_CARTERA_GRATIS = 3, JUEGOS_GRATIS = ['trivia', 'gastoingreso'];
           const planFact = acceso ? (acceso.tipo === 'vencida' ? 'gratis' : acceso.tipo) : 'completo';
           const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
@@ -3808,12 +3809,12 @@
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Indicadores financieros</span><span className="block text-xs text-slate-400">Tu semáforo financiero, dólar, euro, petróleo, UVR, DTF, usura y más</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
-                        <button onClick={() => { if (gratis) { pedirOro('Vehículo: tanqueo, mantenimiento, SOAT y gastos.'); return; } setMultiSub('vehiculo'); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                        <button onClick={() => setMultiSub('vehiculo')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🚗</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Vehículo</span><span className="block text-xs text-slate-400">Tanqueo, mantenimiento, SOAT, tecno y gastos de tu carro o moto</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
-                        <button onClick={() => { if (gratis) { pedirOro('Caja Fuerte para tus claves.'); return; } setMultiSub('caja'); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                        <button onClick={() => setMultiSub('caja')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🔐</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Caja Fuerte</span><span className="block text-xs text-slate-400">Guarda con clave tus contraseñas de correos, bancos y más</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
@@ -3829,10 +3830,10 @@
                       <IndicadoresVista basico={gratis} onOro={() => pedirOro('Ver todos los indicadores (euro, UVR, DTF, usura, IPC, petróleo).')} token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'caja' && (
-                      <CajaFuerteVista caja={cajaFuerte} setCaja={setCajaFuerte} onVolver={() => setMultiSub(null)} />
+                      <CajaFuerteVista caja={cajaFuerte} setCaja={gratis ? soloVer('Guardar o cambiar claves en la Caja Fuerte.') : setCajaFuerte} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'vehiculo' && (
-                      <VehiculoVista vehiculos={vehiculos} setVehiculos={setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => setMovimientos(prev => [m, ...prev])} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onTarjeta={recordarTarjeta} onVolver={() => setMultiSub(null)} />
+                      <VehiculoVista soloVer={gratis} vehiculos={vehiculos} setVehiculos={gratis ? soloVer('Registrar tanqueos, mantenimientos y gastos del vehículo.') : setVehiculos} simbolo={simboloMoneda} token={sesion && sesion.access_token} cuentas={cuentas} onGasto={(m) => { if (gratis) { soloVer('Registrar gastos del vehículo.')(); return; } setMovimientos(prev => [m, ...prev]); }} onBorrarGasto={(id) => setMovimientos(prev => prev.filter(x => x.id !== id))} onTarjeta={recordarTarjeta} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'juegos' && (!juegoActual ? (
                       <div>
@@ -4025,13 +4026,13 @@
                 )}
 
                 {tab === 'reportes' && verEstados && !verMovCuenta && !verBienes && (
-                  <EstadosFinancierosVista movimientos={movimientos} cuentas={cuentas} cxc={cuentasPorCobrar} cxp={cuentasPorPagar} bienes={bienes} saldoDe={obtenerSaldoCuenta} simbolo={simboloMoneda} onVolver={() => setVerEstados(false)} onBienes={() => setVerBienes(true)} />
+                  <EstadosFinancierosVista bloquearExport={gratis ? () => pedirOro('Descargar estados financieros en PDF o Excel.') : null} movimientos={movimientos} cuentas={cuentas} cxc={cuentasPorCobrar} cxp={cuentasPorPagar} bienes={bienes} saldoDe={obtenerSaldoCuenta} simbolo={simboloMoneda} onVolver={() => setVerEstados(false)} onBienes={() => setVerBienes(true)} />
                 )}
                 {tab === 'reportes' && verEstados && verBienes && (
-                  <BienesVista bienes={bienes} setBienes={setBienes} cuentas={cuentas} setMovimientos={setMovimientos} simbolo={simboloMoneda} onVolver={() => setVerBienes(false)} />
+                  <BienesVista bienes={bienes} setBienes={gratis ? soloVer('Registrar o cambiar bienes.') : setBienes} cuentas={cuentas} setMovimientos={gratis ? soloVer('Registrar o cambiar bienes.') : setMovimientos} simbolo={simboloMoneda} onVolver={() => setVerBienes(false)} />
                 )}
                 {tab === 'reportes' && verMovCuenta && (
-                  <MovimientosCuentaVista movimientos={movimientos} cuentas={cuentas} simbolo={simboloMoneda} onVolver={() => setVerMovCuenta(false)} />
+                  <MovimientosCuentaVista bloquearExport={gratis ? () => pedirOro('Descargar el reporte de movimientos en PDF o Excel.') : null} movimientos={movimientos} cuentas={cuentas} simbolo={simboloMoneda} onVolver={() => setVerMovCuenta(false)} />
                 )}
                 {tab === 'reportes' && !verEstados && !verMovCuenta && (
                   <div>
@@ -4039,10 +4040,10 @@
                       <h3 className="text-base font-bold text-slate-100">{t.reportesTitulo}</h3>
                       <button onClick={() => setTab('inicio')} className="text-xs text-emerald-400 font-bold hover:underline">‹ Inicio</button>
                     </div>
-                    <button onClick={() => { if (gratis) { pedirOro('Reporte de movimientos de cuentas por rango de fechas.'); return; } setVerMovCuenta(true); }} className="w-full mb-3 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                    <button onClick={() => setVerMovCuenta(true)} className="w-full mb-3 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
                       <span className="flex items-center gap-3"><span className="text-2xl">🏦</span><span><span className="block text-sm font-extrabold text-slate-100">Movimientos de cuentas</span><span className="block text-[11px] text-slate-400">Escoge un banco o cuenta y un rango de fechas: mira sus entradas, salidas y saldo</span></span></span>
                     </button>
-                    <button onClick={() => { if (gratis) { pedirOro('Estados financieros (balance y resultados).'); return; } setVerEstados(true); }} className="w-full mb-4 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                    <button onClick={() => setVerEstados(true)} className="w-full mb-4 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
                       <span className="flex items-center gap-3"><span className="text-2xl">📈</span><span><span className="block text-sm font-extrabold text-slate-100">Estados financieros</span><span className="block text-[11px] text-slate-400">Estado de resultados (ingresos, gastos y utilidad) y balance general (activos, pasivos y patrimonio)</span></span></span>
                     </button>
 
