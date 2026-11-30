@@ -3393,16 +3393,16 @@
                         <svg viewBox="0 0 26 26" fill="none" stroke="#D4AF37" strokeWidth="2" strokeLinecap="round"><path d="M8 7c3 3.5 3 8.5 0 12" /><path d="M13 4c4.5 5 4.5 13 0 18" /><path d="M18 1c6 6.5 6 17.5 0 24" strokeOpacity=".7" /></svg>
                       </div>
                       <div className="saldo">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '3%' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '3%' }}>
                           <div style={{ minWidth: 0 }}>
-                            <div className="etq" style={{ fontSize: '2.6cqw', letterSpacing: '.12em' }}>DISPONIBLE</div>
-                            <div data-test="wallet-disp" className="monto" style={{ fontSize: '7cqw' }}>{formatoCOP(patrimonioTotal + totalDeudas, simboloMoneda)}</div>
+                            <div className="etq" style={{ fontSize: '2.8cqw', letterSpacing: '.12em', fontWeight: 700 }}>DISPONIBLE</div>
+                            <div data-test="wallet-disp" className="monto" style={{ fontSize: '5.6cqw' }}>{formatoCOP(patrimonioTotal + totalDeudas, simboloMoneda)}</div>
                             <div style={{ fontSize: '9px', opacity: 0.75, color: '#F0D98A' }}>efectivo y bancos</div>
                           </div>
-                          <div data-test="wallet-deudas" style={{ padding: '6px 4px', textAlign: 'right', minWidth: 0 }}>
-                            <div style={{ fontSize: '2.6cqw', letterSpacing: '.12em', color: '#000', fontWeight: 700 }}>DEUDAS</div>
-                            <div style={{ fontFamily: 'Georgia, serif', fontSize: '5.2cqw', fontWeight: 700, color: '#000', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{totalDeudas > 0 ? '-' : ''}{formatoCOP(totalDeudas, simboloMoneda)}</div>
-                            <div style={{ fontSize: '9px', color: '#000' }}>créditos y tarjetas</div>
+                          <div data-test="wallet-deudas" style={{ padding: 0, textAlign: 'right', minWidth: 0 }}>
+                            <div style={{ fontSize: '2.8cqw', letterSpacing: '.12em', color: '#7fe0b4', fontWeight: 700 }}>PASIVO</div>
+                            <div style={{ fontFamily: 'Georgia, serif', fontSize: '5.6cqw', fontWeight: 700, color: '#7fe0b4', lineHeight: 1.15, marginTop: '1%', whiteSpace: 'nowrap' }}>{totalDeudas > 0 ? '-' : ''}{formatoCOP(totalDeudas, simboloMoneda)}</div>
+                            <div style={{ fontSize: '9px', color: '#7fe0b4', opacity: 0.85 }}>créditos y tarjetas</div>
                           </div>
                         </div>
                       </div>
