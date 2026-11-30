@@ -1,8 +1,9 @@
 {
-  "version": "2026-11-30.4",
+  "version": "2026-11-30.5",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Panel de administrador: resumen, gráfico de estados y clientes por grupo",
-    "Puedes dar acceso, dar prueba, suspender y liberar dispositivos"
+    "Nuevos planes: MIA Oro y MIA Gratis (al terminar la prueba de 15 días)",
+    "En MIA Gratis puedes ver todo, pero algunas funciones son de MIA Oro",
+    "Al registrar ingresos y gastos puedes crear el tercero ahí mismo"
   ]
 }
