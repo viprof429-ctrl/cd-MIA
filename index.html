@@ -392,6 +392,18 @@
               return await res.json();
             } catch (err) { return null; }
           },
+          async rpc(nombre, token, cuerpo) {
+            try {
+              const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${nombre}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify(cuerpo || {})
+              });
+              const data = await res.json().catch(() => null);
+              if (!res.ok) return { data: null, error: (data && (data.message || data.hint)) || 'No se pudo completar' };
+              return { data, error: null };
+            } catch (err) { return { data: null, error: 'Sin conexión' }; }
+          },
           async recuperarClave(email) {
             try {
               const res = await fetch(`${SUPABASE_URL}/auth/v1/recover`, {
@@ -2198,6 +2210,150 @@
           </div>
         );
 
+        const PLANES_ADMIN = [
+          { clave: 'administrador', nombre: 'Administrador', color: '#D4AF37', icono: '👑' },
+          { clave: 'comprador', nombre: 'Compradores', color: '#10B981', icono: '✅' },
+          { clave: 'prueba', nombre: 'En prueba gratis', color: '#38BDF8', icono: '🎁' },
+          { clave: 'vencida', nombre: 'Prueba vencida', color: '#F59E0B', icono: '⏳' },
+          { clave: 'suspendido', nombre: 'Suspendidos', color: '#F87171', icono: '⛔' },
+          { clave: 'sin_acceso', nombre: 'Sin acceso', color: '#94A3B8', icono: '🚫' }
+        ];
+
+        function AdminUsuarios({ token }) {
+          const [lista, setLista] = useState(null);
+          const [error, setError] = useState('');
+          const [abierto, setAbierto] = useState({});
+          const [q, setQ] = useState('');
+          const [nuevo, setNuevo] = useState('');
+          const [ocupado, setOcupado] = useState(false);
+          const [msg, setMsg] = useState('');
+          const cargar = async () => {
+            const r = await supabaseApi.rpc('admin_listar_usuarios', token, {});
+            if (r.error) { setError(r.error); return; }
+            setError(''); setLista(r.data || []);
+          };
+          useEffect(() => { cargar(); }, [token]);
+          const accion = async (fn, cuerpo, ok, confirmar) => {
+            if (confirmar && !window.confirm(confirmar)) return;
+            setOcupado(true);
+            const r = await supabaseApi.rpc(fn, token, cuerpo);
+            setOcupado(false);
+            if (r.error) { setMsg('⚠️ ' + r.error); return; }
+            setMsg('✅ ' + ok); await cargar();
+          };
+          if (error) return (<div data-test="admin-error" className="bg-red-950/40 border border-red-800/50 rounded-2xl p-3 text-xs text-red-200">No se pudo cargar la lista de usuarios ({error}). <button onClick={cargar} className="underline font-bold ml-1">Reintentar</button></div>);
+          if (!lista) return <p className="text-xs text-slate-400 text-center py-4">Cargando usuarios…</p>;
+          const total = lista.length;
+          const por = (c) => lista.filter((u) => u.plan === c);
+          const compradoresHotmart = lista.filter((u) => u.plan === 'comprador' && u.origen === 'hotmart').length;
+          const compradoresManual = lista.filter((u) => u.plan === 'comprador' && u.origen !== 'hotmart').length;
+          const ventas = compradoresHotmart * 5;
+          const ql = q.trim().toLowerCase();
+          const fmtF = (f) => f ? new Date(f).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+          // dona
+          const R = 52, C = 2 * Math.PI * R; let acum = 0;
+          const trozos = PLANES_ADMIN.map((pl) => ({ ...pl, n: por(pl.clave).length })).filter((x) => x.n > 0);
+          const tarjeta = (titulo, valor, sub, color) => (
+            <div className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/40">
+              <p className="text-[10px] font-bold uppercase" style={{ color: color || '#D4AF37' }}>{titulo}</p>
+              <p className="text-2xl font-black text-white leading-tight">{valor}</p>
+              {sub && <p className="text-[10px] text-slate-400">{sub}</p>}
+            </div>
+          );
+          return (
+            <div data-test="admin-usuarios" className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                {tarjeta('Usuarios totales', total)}
+                {tarjeta('Compradores', por('comprador').length, compradoresHotmart + ' Hotmart · ' + compradoresManual + ' manual', '#10B981')}
+                {tarjeta('En prueba', por('prueba').length, por('vencida').length + ' vencidas', '#38BDF8')}
+                {tarjeta('Ventas Hotmart', 'USD ' + ventas, compradoresHotmart + ' × USD 5', '#D4AF37')}
+              </div>
+
+              <div className="bg-[#0D211A] rounded-2xl p-4 border border-emerald-900/40">
+                <h4 className="text-xs font-bold text-slate-200 mb-3">📈 Estado de los clientes</h4>
+                <div className="flex items-center gap-4">
+                  <svg data-test="admin-dona" viewBox="0 0 140 140" style={{ width: 128, height: 128, flexShrink: 0 }}>
+                    <circle cx="70" cy="70" r={R} fill="none" stroke="#112A20" strokeWidth="22" />
+                    {trozos.map((t) => { const len = (t.n / total) * C; const el = (<circle key={t.clave} cx="70" cy="70" r={R} fill="none" stroke={t.color} strokeWidth="22" strokeDasharray={`${len} ${C - len}`} strokeDashoffset={-acum} transform="rotate(-90 70 70)" />); acum += len; return el; })}
+                    <text x="70" y="68" textAnchor="middle" fill="#fff" fontSize="24" fontWeight="800">{total}</text>
+                    <text x="70" y="86" textAnchor="middle" fill="#94a3b8" fontSize="10">usuarios</text>
+                  </svg>
+                  <div className="flex-1 space-y-1.5">
+                    {PLANES_ADMIN.map((pl) => { const n = por(pl.clave).length; if (!n && pl.clave !== 'comprador') return null; return (
+                      <div key={pl.clave} className="flex items-center gap-2 text-[11px]">
+                        <span className="rounded-full shrink-0" style={{ background: pl.color, width: 10, height: 10, display: "inline-block" }}></span>
+                        <span className="text-slate-200 flex-1">{pl.nombre}</span>
+                        <span className="font-black text-white">{n}</span>
+                      </div>); })}
+                  </div>
+                </div>
+                <div className="mt-3 space-y-1">
+                  {PLANES_ADMIN.map((pl) => { const n = por(pl.clave).length; if (!n) return null; return (
+                    <div key={pl.clave} className="h-2 rounded-full bg-[#112A20] overflow-hidden"><div className="h-full rounded-full" style={{ width: Math.max(4, Math.round(n / total * 100)) + '%', background: pl.color }}></div></div>); })}
+                </div>
+              </div>
+
+              <div className="bg-[#0D211A] rounded-2xl p-4 border border-emerald-900/40 space-y-2">
+                <h4 className="text-xs font-bold text-slate-200">➕ Agregar usuario</h4>
+                <input data-test="admin-nuevo" type="email" value={nuevo} onChange={(e) => setNuevo(e.target.value)} placeholder="correo@cliente.com" className="w-full bg-[#112A20] text-white rounded-xl p-2 border border-emerald-900/40 text-xs" />
+                <div className="flex gap-2">
+                  <button disabled={ocupado || !nuevo} data-test="admin-dar-acceso" onClick={async () => { await accion('admin_dar_acceso', { p_email: nuevo }, 'Acceso de comprador dado a ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-[#10B981] disabled:opacity-40 text-[#0D211A] font-extrabold py-2 rounded-xl text-[11px]">Dar acceso (comprador)</button>
+                  <button disabled={ocupado || !nuevo} data-test="admin-dar-prueba" onClick={async () => { await accion('admin_dar_prueba', { p_email: nuevo, p_dias: 15 }, 'Prueba de 15 días para ' + nuevo.trim()); setNuevo(''); }} className="flex-1 bg-transparent border border-[#38BDF8]/60 disabled:opacity-40 text-[#38BDF8] font-bold py-2 rounded-xl text-[11px]">Dar prueba 15 días</button>
+                </div>
+                {msg && <p data-test="admin-msg" className="text-[11px] text-emerald-200">{msg}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-slate-200">👥 Clientes por grupo</h4>
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar correo" className="bg-[#112A20] text-white rounded-xl px-2 py-1 border border-emerald-900/40 text-[11px] w-36" />
+                </div>
+                {PLANES_ADMIN.map((pl) => {
+                  const us = por(pl.clave).filter((u) => !ql || u.correo.includes(ql));
+                  if (!por(pl.clave).length) return null;
+                  const abre = abierto[pl.clave] || (ql && us.length > 0);
+                  return (
+                    <div key={pl.clave} data-test={'grupo-' + pl.clave} className="bg-[#0D211A] rounded-2xl border border-emerald-900/40 overflow-hidden">
+                      <button onClick={() => setAbierto({ ...abierto, [pl.clave]: !abierto[pl.clave] })} className="w-full flex items-center gap-2 p-3 text-left">
+                        <span className="rounded-full" style={{ background: pl.color, width: 10, height: 10, display: "inline-block" }}></span>
+                        <span className="text-xs font-bold text-slate-100 flex-1">{pl.icono} {pl.nombre}</span>
+                        <span className="text-xs font-black text-white bg-[#112A20] rounded-lg px-2 py-0.5">{us.length}</span>
+                        <span className="text-slate-400 text-xs">{abre ? '▲' : '▼'}</span>
+                      </button>
+                      {abre && (
+                        <div className="divide-y divide-emerald-900/30 border-t border-emerald-900/30">
+                          {us.length === 0 && <p className="p-3 text-[11px] text-slate-400">Sin resultados.</p>}
+                          {us.map((u) => (
+                            <div key={u.correo} data-test="admin-fila" className="p-3 space-y-1.5">
+                              <p className="text-xs font-bold text-white break-all">{u.correo}</p>
+                              <p className="text-[10px] text-slate-400">
+                                {u.registrado ? 'Registrado ' + fmtF(u.registro) : 'Aún no se registra'}
+                                {u.ultimo_ingreso ? ' · Último ingreso ' + fmtF(u.ultimo_ingreso) : ''}
+                                {u.plan === 'prueba' ? ' · Quedan ' + u.dias + (u.dias === 1 ? ' día' : ' días') : ''}
+                                {u.plan === 'vencida' ? ' · Venció ' + fmtF(u.vence) : ''}
+                                {u.plan === 'comprador' ? ' · ' + (u.origen === 'hotmart' ? 'Hotmart' : 'Manual') : ''}
+                                {' · ' + (u.dispositivos || 0) + '/2 dispositivos'}
+                              </p>
+                              {u.plan !== 'administrador' && (
+                                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                  {u.plan !== 'comprador' && <button disabled={ocupado} onClick={() => accion('admin_dar_acceso', { p_email: u.correo }, 'Acceso dado a ' + u.correo)} className="text-[10px] font-bold bg-[#10B981] text-[#0D211A] px-2 py-1 rounded-lg">Dar acceso</button>}
+                                  {(u.plan === 'prueba' || u.plan === 'vencida' || u.plan === 'sin_acceso') && <button disabled={ocupado} onClick={() => accion('admin_dar_prueba', { p_email: u.correo, p_dias: 15 }, '+15 días para ' + u.correo)} className="text-[10px] font-bold border border-[#38BDF8]/60 text-[#38BDF8] px-2 py-1 rounded-lg">+15 días</button>}
+                                  {u.plan === 'comprador' && <button disabled={ocupado} onClick={() => accion('admin_suspender', { p_email: u.correo }, 'Acceso suspendido a ' + u.correo, '¿Suspender el acceso de ' + u.correo + '?')} className="text-[10px] font-bold border border-red-500/60 text-red-300 px-2 py-1 rounded-lg">Suspender</button>}
+                                  {u.dispositivos > 0 && <button disabled={ocupado} onClick={() => accion('admin_liberar_dispositivos', { p_email: u.correo }, 'Dispositivos liberados de ' + u.correo, '¿Liberar los dispositivos de ' + u.correo + '? Podrá entrar desde equipos nuevos.')} className="text-[10px] font-bold border border-slate-500/60 text-slate-300 px-2 py-1 rounded-lg">Liberar dispositivos</button>}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
+
         function App() {
           const [sesion, setSesion] = useState(() => {
             const saved = localStorage.getItem('mia_sesion');
@@ -3911,6 +4067,10 @@
                 {tab === 'admin' && esSuperAdmin && (
                   <div className="bg-[#16382D] rounded-3xl p-5 shadow-xl border border-[#D4AF37]/30 space-y-4">
                     <h3 className="text-lg font-extrabold text-[#D4AF37] border-b border-emerald-900/40 pb-2">{t.adminPanel}</h3>
+
+                    <AdminUsuarios token={sesion.access_token} />
+
+                    <div className="border-t border-emerald-900/40 pt-3"></div>
 
                     <div className="space-y-3 bg-[#0D211A] p-4 rounded-2xl border border-emerald-900/40">
                       <h4 className="text-xs font-bold text-slate-200">📊 Reporte Ejecutivo de Usuarios</h4>
