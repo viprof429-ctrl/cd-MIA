@@ -3678,10 +3678,12 @@
                             const alto = !esPrest && pct >= 80;
                             return (
                               <div data-test="barra-cupo">
-                                <div className="flex justify-between text-[11px] text-slate-300 mb-1">
+                                <div className="flex justify-between items-end gap-2 mb-2">
                                   {esPrest
-                                    ? <><span>Préstamo inicial: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Pagado a capital: <b className="text-emerald-300">{formatoCOP(Math.max(0, base - deuda), simboloMoneda)}</b> ({pct}%)</span></>
-                                    : <><span>Cupo: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Disponible: <b className={deuda > base ? 'text-red-300' : 'text-emerald-300'}>{deuda > base ? 'cupo excedido' : formatoCOP(base - deuda, simboloMoneda)}</b></span></>}
+                                    ? <><div><span className="text-[11px] text-slate-400">Préstamo inicial:</span><p className="text-base font-extrabold text-slate-100">{formatoCOP(base, simboloMoneda)}</p></div>
+                                        <div className="text-right"><span className="text-[11px] text-slate-400">Pagado a capital ({pct}%):</span><p className="text-base font-extrabold text-emerald-400">{formatoCOP(Math.max(0, base - deuda), simboloMoneda)}</p></div></>
+                                    : <><div><span className="text-[11px] text-slate-400">Cupo:</span><p className="text-base font-extrabold text-slate-100">{formatoCOP(base, simboloMoneda)}</p></div>
+                                        <div className="text-right"><span className="text-[11px] text-slate-400">Disponible:</span><p className={'text-base font-extrabold ' + (deuda > base ? 'text-red-400' : 'text-emerald-400')}>{deuda > base ? 'Cupo excedido' : formatoCOP(base - deuda, simboloMoneda)}</p></div></>}
                                 </div>
                                 <div className="h-2 rounded-full bg-[#0D211A] overflow-hidden"><div style={{ width: pct + '%' }} className={'h-full rounded-full ' + (esPrest ? 'bg-emerald-400' : (alto ? 'bg-red-400' : 'bg-[#D4AF37]'))}></div></div>
                                 {!esPrest && <p className="text-[10px] text-slate-400 mt-1">Usado {pct}% · baja con tus compras y sube con los abonos a capital.</p>}
