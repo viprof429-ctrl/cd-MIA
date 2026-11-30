@@ -1781,7 +1781,7 @@
           const [form, setForm] = React.useState(null);
           const [accion, setAccion] = React.useState(null); // {id, tipo:'valor'|'venta', valor, cuentaId, fecha}
           const [verVendidos, setVerVendidos] = React.useState(false);
-          const cuentasOk = (cuentas || []).filter((c) => c.tipo !== 'Crédito' && c.tipo !== 'Tarjeta de crédito');
+          const cuentasOk = (cuentas || []).filter((c) => c.tipo !== 'Crédito' && c.tipo !== 'Tarjeta de crédito' && !c.archivada);
           const activos = (bienes || []).filter((b) => !b.vendido);
           const vendidos = (bienes || []).filter((b) => b.vendido);
           const total = activos.reduce((a, b) => a + (Number(b.valor) || 0), 0);
@@ -2771,6 +2771,7 @@
           const [cuentaAEditar, setCuentaAEditar] = useState(null);
           const [saldoEditadoValorDisplay, setSaldoEditadoValorDisplay] = useState('');
           const [fechaSaldoEditado, setFechaSaldoEditado] = useState(fechaHoy());
+          const [verArchivadas, setVerArchivadas] = useState(false);
 
           const [repTipoCartera, setRepTipoCartera] = useState('CxC');
           const [repFechaDesde, setRepFechaDesde] = useState('');
@@ -2798,7 +2799,7 @@
           const ahoraD = new Date(ahoraTick);
           const turnoActual = turnoAviso(ahoraD);
           const leerDescartes = () => { try { return JSON.parse(localStorage.getItem('mia_pago_desc') || '{}'); } catch (e) { return {}; } };
-          const avisosPago = cuentas.map((c) => { const info = cicloPendiente(c, ahoraD); return { cuenta: c, info, deuda: Math.max(0, -obtenerSaldoCuenta(c.id)) }; })
+          const avisosPago = cuentas.filter((c) => !c.archivada).map((c) => { const info = cicloPendiente(c, ahoraD); return { cuenta: c, info, deuda: Math.max(0, -obtenerSaldoCuenta(c.id)) }; })
             .filter((a) => avisoActivo(a.info, ahoraD) && leerDescartes()[a.cuenta.id] !== turnoActual + '|' + a.info.clave);
           const avisosKey = avisosPago.map((a) => a.cuenta.id + a.info.clave).join(',') + turnoActual;
           useEffect(() => {
@@ -3011,6 +3012,24 @@
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo ajustado', 'MIA ajustó el saldo inicial para que el saldo actual sea el que escribiste.');
+          };
+
+          const archivarCuentaEditada = () => {
+            if (!cuentaAEditar) return;
+            const sal = obtenerSaldoCuenta(cuentaAEditar.id);
+            const aviso = sal !== 0 ? '\n\nOjo: esta cuenta tiene un saldo de ' + formatoCOP(sal, simboloMoneda) + ' que seguirá sumando en tu patrimonio. Si ya no existe, ajústalo a $0 antes de archivarla.' : '';
+            if (!window.confirm('¿Archivar "' + cuentaAEditar.nombre + '"? Deja de aparecer al registrar movimientos, pero conserva todo su historial y puedes reactivarla cuando quieras.' + aviso)) return;
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, archivada: true } : c)));
+            setModalEditarSaldo(false); setCuentaAEditar(null);
+            notificar('Cuenta archivada', 'La encuentras en "Cuentas archivadas" al final de la lista.');
+          };
+          const eliminarCuentaEditada = () => {
+            if (!cuentaAEditar) return;
+            if (movimientos.some((m) => m.cuentaId === cuentaAEditar.id)) { notificar('No se puede eliminar', 'Esta cuenta tiene movimientos. Puedes archivarla o editarla.'); return; }
+            if (!window.confirm('¿Eliminar la cuenta "' + cuentaAEditar.nombre + '"? Nunca tuvo movimientos. Esta acción no se puede deshacer.')) return;
+            setCuentas((prev) => prev.filter((c) => c.id !== cuentaAEditar.id));
+            setModalEditarSaldo(false); setCuentaAEditar(null);
+            notificar('Cuenta eliminada', 'La cuenta se eliminó.');
           };
 
           const guardarNuevaCuenta = () => {
@@ -3497,7 +3516,7 @@
                               <p className="text-[11px] text-emerald-100 mb-1">¿De qué cuenta es la tarjeta o cuenta terminada en <b>{resumenLectura.tarjeta}</b>? La recordaré para la próxima vez.</p>
                               <select defaultValue="" onChange={(e) => { const c = cuentas.find(x => String(x.id) === e.target.value); if (!c) return; setCuentaSeleccionada(c.id); recordarTarjeta(c.id, resumenLectura.tarjeta); setResumenLectura({ ...resumenLectura, cuenta: c.nombre, tarjetaPend: false }); }} className="w-full bg-[#0D211A] text-white rounded-lg p-2 border border-emerald-900/40 text-xs">
                                 <option value="" disabled>Elige la cuenta…</option>
-                                {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                                {cuentas.filter(c => !c.archivada).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                               </select>
                             </div>
                           )}
@@ -3510,7 +3529,7 @@
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.medioPago}</label>
                         <select value={cuentaSeleccionada} onChange={(e) => setCuentaSeleccionada(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
-                          {cuentas.map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
+                          {cuentas.filter((c) => !c.archivada).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
                         </select>
                       </div>
 
@@ -3610,7 +3629,7 @@
                     </div>
                     <p className="text-[13px] text-emerald-300 mb-4">{t.cuentasSub}</p>
 
-                    {cuentas.map((c) => {
+                    {cuentas.filter((c) => !c.archivada).map((c) => {
                       const saldoActual = obtenerSaldoCuenta(c.id);
                       const pas = esPasivo(c);
                       const infoPago = pas ? cicloPendiente(c, ahoraD) : null;
@@ -3647,6 +3666,20 @@
                         </div>
                       );
                     })}
+                    {cuentas.some((c) => c.archivada) && (
+                      <div className="mt-4">
+                        <button onClick={() => setVerArchivadas(!verArchivadas)} className="text-xs text-slate-400 font-bold">{verArchivadas ? '▾' : '▸'} Cuentas archivadas ({cuentas.filter((c) => c.archivada).length})</button>
+                        {verArchivadas && cuentas.filter((c) => c.archivada).map((c) => (
+                          <div key={c.id} data-test="cuenta-archivada" className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/30 mt-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-200 truncate">{c.icono} {c.nombre}</p>
+                              <p className="text-[11px] text-slate-400">Saldo: {formatoCOP(obtenerSaldoCuenta(c.id), simboloMoneda)} · no aparece al registrar movimientos</p>
+                            </div>
+                            <button onClick={() => setCuentas((prev) => prev.map((x) => (x.id === c.id ? { ...x, archivada: false } : x)))} className="shrink-0 bg-[#16382D] px-3 py-2 rounded-2xl text-[11px] font-bold text-emerald-300 border border-emerald-900/50">Reactivar</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <button onClick={reiniciarTodo} className="w-full mt-5 p-3.5 bg-red-950/30 rounded-2xl text-red-400 font-bold text-xs border border-red-900/40">{t.reiniciarCelularBtn}</button>
                   </div>
                 )}
@@ -3890,6 +3923,24 @@
                       <button onClick={() => setModalEditarSaldo(false)} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
                       <button onClick={actualizarSaldoInicial} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Guardar Saldo</button>
                     </div>
+                    {cuentaAEditar && (() => {
+                      const nMov = movimientos.filter((m) => m.cuentaId === cuentaAEditar.id).length;
+                      return (
+                        <div className="pt-2 border-t border-emerald-900/40">
+                          {nMov > 0 ? (
+                            <div>
+                              <p className="text-[11px] text-slate-400 mb-2">Esta cuenta tiene {nMov} movimiento{nMov === 1 ? '' : 's'}: no se puede eliminar, pero puedes archivarla.</p>
+                              <button data-test="archivar-cuenta" onClick={archivarCuentaEditada} className="w-full bg-[#112A20] border border-[#D4AF37]/50 text-[#D4AF37] font-bold py-2.5 rounded-2xl text-xs">📦 Archivar cuenta</button>
+                            </div>
+                          ) : (
+                            <div className="flex gap-2">
+                              <button data-test="archivar-cuenta" onClick={archivarCuentaEditada} className="flex-1 bg-[#112A20] border border-[#D4AF37]/50 text-[#D4AF37] font-bold py-2.5 rounded-2xl text-xs">📦 Archivar</button>
+                              <button data-test="eliminar-cuenta" onClick={eliminarCuentaEditada} className="flex-1 bg-red-950/30 border border-red-900/50 text-red-300 font-bold py-2.5 rounded-2xl text-xs">🗑 Eliminar</button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -3913,7 +3964,7 @@
                     </div>
                     <select value={pagoOrigen} onChange={(e) => setPagoOrigen(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none">
                       <option value="">¿De qué cuenta salió el dinero?</option>
-                      {cuentas.filter((x) => !esPasivo(x)).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                      {cuentas.filter((x) => !esPasivo(x) && !x.archivada).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
                     </select>
                     <p className="text-[10px] text-slate-400">Sale de esa cuenta el total (capital + intereses). El capital baja tu deuda y no cuenta como gasto. Los intereses sí se anotan como gasto en la categoría Intereses y comisiones.</p>
                     <button onClick={() => confirmarPago(true)} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Registrar el pago y marcar pagado</button>
