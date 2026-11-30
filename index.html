@@ -3092,6 +3092,7 @@
             const num = obtenerNumeroLimpio(valorDisplay);
             const nombreTerceroCompleto = terceroNombre.trim() ? `${terceroNombre.trim()} (${terceroCC.trim() || 'NIT/CC N/A'})` : '';
             const fechaMov = fechaMovimiento.trim() || fechaHoy();
+            const obsTxt = concepto.trim() ? ' — ' + concepto.trim() : '';
             if (gratis && fechaMov < inicioMesISO) { pedirOro('MIA Gratis solo permite registrar movimientos del mes actual.'); return; }
 
             if (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Abono de Terceros') {
@@ -3109,8 +3110,8 @@
                   historialPagos: [...(c.historialPagos || []), { fecha: fechaMov, monto: num, cuentaName: cuentas.find(acc => acc.id === cuentaSeleccionada)?.nombre || 'Cuenta' }]
                 } : c));
               }
-              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Abono de Terceros', concepto: `Abono de ${nombreTerceroCompleto}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
-              setTerceroCC(''); setTerceroNombre(''); setValorDisplay('');
+              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Abono de Terceros', concepto: `Abono de ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
+              setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
               notificar('¡Abono Registrado!', 'Se descontó de la CxC y se sumó el dinero a la cuenta.');
               return;
             }
@@ -3123,13 +3124,13 @@
               let itemCxP = cuentasPorPagar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
               if (!itemCxP) {
                 if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
-                itemCxP = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Recibido', valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
+                itemCxP = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Recibido' + obsTxt, valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
                 setCuentasPorPagar(prev => [itemCxP, ...prev]);
               } else {
                 setCuentasPorPagar(prev => prev.map(c => c.id === itemCxP.id ? { ...c, valorTotal: c.valorTotal + num, saldoPendiente: c.saldoPendiente + num, estado: 'Pendiente' } : c));
               }
-              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamo de Terceros', concepto: `Préstamo de ${nombreTerceroCompleto}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
-              setTerceroCC(''); setTerceroNombre(''); setValorDisplay('');
+              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamo de Terceros', concepto: `Préstamo de ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Ingreso', fecha: fechaMov }, ...prev]);
+              setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
               notificar('¡Préstamo Registrado!', 'Se registró la obligación en CxP y el dinero ingresó a la cuenta.');
               return;
             }
@@ -3142,13 +3143,13 @@
               let itemCxC = cuentasPorCobrar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
               if (!itemCxC) {
                 if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
-                itemCxC = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Otorgado', valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
+                itemCxC = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Otorgado' + obsTxt, valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
                 setCuentasPorCobrar(prev => [itemCxC, ...prev]);
               } else {
                 setCuentasPorCobrar(prev => prev.map(c => c.id === itemCxC.id ? { ...c, valorTotal: c.valorTotal + num, saldoPendiente: c.saldoPendiente + num, estado: 'Pendiente' } : c));
               }
-              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamos a Clientes', concepto: `Préstamo a ${nombreTerceroCompleto}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
-              setTerceroCC(''); setTerceroNombre(''); setValorDisplay('');
+              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Préstamos a Clientes', concepto: `Préstamo a ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
+              setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
               notificar('¡Préstamo Otorgado!', 'Se registró en CxC y se descontó el dinero de la cuenta.');
               return;
             }
@@ -3170,8 +3171,8 @@
                 estado: nuevoSaldo === 0 ? 'Pagado' : 'Parcial',
                 historialPagos: [...(c.historialPagos || []), { fecha: fechaMov, monto: num, cuentaName: cuentas.find(acc => acc.id === cuentaSeleccionada)?.nombre || 'Cuenta' }]
               } : c));
-              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Pago a Terceros', concepto: `Pago a ${nombreTerceroCompleto}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
-              setTerceroCC(''); setTerceroNombre(''); setValorDisplay('');
+              setMovimientos(prev => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: 'Pago a Terceros', concepto: `Pago a ${nombreTerceroCompleto}${obsTxt}`, valor: num, tipo: 'Gasto', fecha: fechaMov }, ...prev]);
+              setTerceroCC(''); setTerceroNombre(''); setValorDisplay(''); setConcepto('');
               notificar('¡Pago a Tercero Registrado!', 'Se descontó de la CxP y de la cuenta.');
               return;
             }
@@ -3800,6 +3801,10 @@
                       )}
 
                       <input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />
+                      {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
+                        (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
+                        <input data-test="observacion" type="text" placeholder="Observación (opcional)" value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:border-[#D4AF37]" />
+                      )}
                       {categoriaSeleccionada !== 'Préstamos a Clientes' && categoriaSeleccionada !== 'Pago a Terceros' && categoriaSeleccionada !== 'Abono de Terceros' && categoriaSeleccionada !== 'Préstamo de Terceros' && (
                         <AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={facturaPend} setFactura={setFacturaPend} archivos={archivosFact || []} onSubida={recargarFacturas} />
                       )}
