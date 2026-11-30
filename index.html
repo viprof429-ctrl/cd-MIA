@@ -1351,7 +1351,7 @@
         const subirFactura = async (token, uid, file, archivosActuales, plan) => {
           const esPdf = file.type === 'application/pdf';
           if (!esPdf && file.type.indexOf('image/') !== 0) return { error: 'Elige una foto o un PDF.' };
-          if (plan === 'vencida' || plan === 'sin_acceso') return { error: 'Tu prueba terminó: adquiere MIA para guardar facturas.' };
+          if (plan === 'sin_acceso') return { error: 'Tu correo no tiene acceso: adquiere MIA Oro para guardar facturas.' };
           const cupo = plan === 'completo' ? CUPO_FACT.completo : CUPO_FACT.prueba;
           if (plan !== 'completo' && archivosActuales.length >= MAX_FACT_GRATIS) return { error: 'Versión gratuita: hasta ' + MAX_FACT_GRATIS + ' facturas. Con MIA completa guardas muchas más.', lleno: true };
           const usado = archivosActuales.reduce((a, x) => a + x.bytes, 0);
@@ -2033,7 +2033,7 @@
           );
         };
 
-        const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
+        const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver, basico, onOro }) => {
           const [pestana, setPestana] = React.useState('mios');
           const [items, setItems] = React.useState(null);
           const [vivos, setVivos] = React.useState({});
@@ -2044,7 +2044,7 @@
             const conTiempo = (url) => { const c = new AbortController(); setTimeout(() => c.abort(), 7000); return fetch(url, { signal: c.signal }).then((r) => { if (!r.ok) throw new Error('x'); return r.json(); }); };
             fetch(`${SUPABASE_URL}/rest/v1/mia_indicadores?select=*&order=orden`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` } })
               .then((r) => { if (!r.ok) throw new Error('x'); return r.json(); })
-              .then((j) => { if (activo) setItems(j); })
+              .then((j) => { if (activo) setItems(basico ? j.filter((i) => ['trm', 'smmlv'].includes(i.clave)) : j); })
               .catch(() => { if (activo) setError(true); });
             // Datos en vivo (si la fuente responde); si no, se queda el último dato guardado
             conTiempo('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciadesde%20DESC&$limit=1').then((j) => {
@@ -2122,6 +2122,8 @@
                 <button onClick={() => setPestana('mios')} className={'flex-1 py-2.5 rounded-2xl text-sm font-bold ' + (pestana === 'mios' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#112A20] text-slate-300 border border-emerald-900/40')}>Mis indicadores</button>
                 <button onClick={() => setPestana('mercado')} className={'flex-1 py-2.5 rounded-2xl text-sm font-bold ' + (pestana === 'mercado' ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#112A20] text-slate-300 border border-emerald-900/40')}>Mercado</button>
               </div>
+
+              {basico && <button data-test="ind-oro" onClick={onOro} className="w-full mb-3 text-[11px] text-[#D4AF37] bg-[#16382D] border border-[#D4AF37]/40 rounded-2xl p-2.5 font-bold">🔒 En MIA Gratis ves el dólar y el salario mínimo. Más indicadores en MIA Oro</button>}
 
               {pestana === 'mios' && (
                 <div className="space-y-3">
@@ -2212,9 +2214,9 @@
 
         const PLANES_ADMIN = [
           { clave: 'administrador', nombre: 'Administrador', color: '#D4AF37', icono: '👑' },
-          { clave: 'comprador', nombre: 'Compradores', color: '#10B981', icono: '✅' },
-          { clave: 'prueba', nombre: 'En prueba gratis', color: '#38BDF8', icono: '🎁' },
-          { clave: 'vencida', nombre: 'Prueba vencida', color: '#F59E0B', icono: '⏳' },
+          { clave: 'comprador', nombre: 'MIA Oro (pagaron)', color: '#10B981', icono: '🥇' },
+          { clave: 'prueba', nombre: 'Prueba de MIA Oro (15 días)', color: '#38BDF8', icono: '🎁' },
+          { clave: 'vencida', nombre: 'MIA Gratis (prueba terminada)', color: '#F59E0B', icono: '🆓' },
           { clave: 'suspendido', nombre: 'Suspendidos', color: '#F87171', icono: '⛔' },
           { clave: 'sin_acceso', nombre: 'Sin acceso', color: '#94A3B8', icono: '🚫' }
         ];
@@ -2264,8 +2266,8 @@
             <div data-test="admin-usuarios" className="space-y-4">
               <div className="grid grid-cols-2 gap-2">
                 {tarjeta('Usuarios totales', total)}
-                {tarjeta('Compradores', por('comprador').length, compradoresHotmart + ' Hotmart · ' + compradoresManual + ' manual', '#10B981')}
-                {tarjeta('En prueba', por('prueba').length, por('vencida').length + ' vencidas', '#38BDF8')}
+                {tarjeta('MIA Oro', por('comprador').length, compradoresHotmart + ' Hotmart · ' + compradoresManual + ' manual', '#10B981')}
+                {tarjeta('En prueba', por('prueba').length, por('vencida').length + ' en MIA Gratis', '#38BDF8')}
                 {tarjeta('Ventas Hotmart', 'USD ' + ventas, compradoresHotmart + ' × USD 5', '#D4AF37')}
               </div>
 
@@ -2330,7 +2332,7 @@
                                 {u.registrado ? 'Registrado ' + fmtF(u.registro) : 'Aún no se registra'}
                                 {u.ultimo_ingreso ? ' · Último ingreso ' + fmtF(u.ultimo_ingreso) : ''}
                                 {u.plan === 'prueba' ? ' · Quedan ' + u.dias + (u.dias === 1 ? ' día' : ' días') : ''}
-                                {u.plan === 'vencida' ? ' · Venció ' + fmtF(u.vence) : ''}
+                                {u.plan === 'vencida' ? ' · Prueba terminó ' + fmtF(u.vence) : ''}
                                 {u.plan === 'comprador' ? ' · ' + (u.origen === 'hotmart' ? 'Hotmart' : 'Manual') : ''}
                                 {' · ' + (u.dispositivos || 0) + '/2 dispositivos'}
                               </p>
@@ -2707,9 +2709,12 @@
           const [verFacturas, setVerFacturas] = useState(false);
           const [visorFact, setVisorFact] = useState(null);
           const [editFactura, setEditFactura] = useState(null);
-          lecturaRef.current = !!(acceso && acceso.tipo === 'vencida');
-          const soloLectura = lecturaRef.current;
-          const planFact = acceso ? acceso.tipo : 'completo';
+          // Planes: MIA Oro (completo), prueba de MIA Oro (15 días) y MIA Gratis (después de la prueba)
+          const gratis = !!(acceso && (acceso.tipo === 'gratis' || acceso.tipo === 'vencida'));
+          const pedirOro = (que) => notificar('Función de MIA Oro 🥇', (que ? que + '\n\n' : '') + 'Adquiere MIA Oro (pago único USD 5) para usarla sin límites.');
+          const inicioMesISO = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01'; })();
+          const LIM_CUENTAS_GRATIS = 3, LIM_CARTERA_GRATIS = 3, JUEGOS_GRATIS = ['trivia', 'gastoingreso'];
+          const planFact = acceso ? (acceso.tipo === 'vencida' ? 'gratis' : acceso.tipo) : 'completo';
           const tokenFact = sesion && sesion.access_token; const uidFact = sesion && sesion.user_id;
           const recargarFacturas = () => { if (tokenFact && uidFact) listarFacturas(tokenFact, uidFact).then(setArchivosFact).catch(() => {}); };
           useEffect(() => { if (tab === 'movs' && tokenFact) recargarFacturas(); }, [tab, !!tokenFact]);
@@ -3008,7 +3013,7 @@
           const ahoraD = new Date(ahoraTick);
           const turnoActual = turnoAviso(ahoraD);
           const leerDescartes = () => { try { return JSON.parse(localStorage.getItem('mia_pago_desc') || '{}'); } catch (e) { return {}; } };
-          const avisosPago = cuentas.filter((c) => !c.archivada).map((c) => { const info = cicloPendiente(c, ahoraD); return { cuenta: c, info, deuda: Math.max(0, -obtenerSaldoCuenta(c.id)) }; })
+          const avisosPago = gratis ? [] : cuentas.filter((c) => !c.archivada).map((c) => { const info = cicloPendiente(c, ahoraD); return { cuenta: c, info, deuda: Math.max(0, -obtenerSaldoCuenta(c.id)) }; })
             .filter((a) => avisoActivo(a.info, ahoraD) && leerDescartes()[a.cuenta.id] !== turnoActual + '|' + a.info.clave);
           const avisosKey = avisosPago.map((a) => a.cuenta.id + a.info.clave).join(',') + turnoActual;
           useEffect(() => {
@@ -3019,7 +3024,7 @@
             });
           }, [avisosKey, permisoNotif]);
           const posponerAviso = (c, info) => { const d = leerDescartes(); d[c.id] = turnoActual + '|' + info.clave; try { localStorage.setItem('mia_pago_desc', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
-          const abrirPago = (c, info) => { setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoInteres(''); setPagoOrigen(''); };
+          const abrirPago = (c, info) => { if (gratis) { pedirOro('Registrar pagos de tarjetas y créditos con avisos.'); return; } setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoInteres(''); setPagoOrigen(''); };
           const confirmarPago = (registrar) => {
             if (!pagoModal) return;
             const c = pagoModal.cuenta; const info = pagoModal.info;
@@ -3073,6 +3078,7 @@
             const num = obtenerNumeroLimpio(valorDisplay);
             const nombreTerceroCompleto = terceroNombre.trim() ? `${terceroNombre.trim()} (${terceroCC.trim() || 'NIT/CC N/A'})` : '';
             const fechaMov = fechaMovimiento.trim() || fechaHoy();
+            if (gratis && fechaMov < inicioMesISO) { pedirOro('MIA Gratis solo permite registrar movimientos del mes actual.'); return; }
 
             if (tipoMovimiento === 'Ingreso' && categoriaSeleccionada === 'Abono de Terceros') {
               if (!terceroCC.trim() || isNaN(num) || num <= 0) {
@@ -3102,6 +3108,7 @@
               }
               let itemCxP = cuentasPorPagar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
               if (!itemCxP) {
+                if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
                 itemCxP = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Recibido', valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
                 setCuentasPorPagar(prev => [itemCxP, ...prev]);
               } else {
@@ -3120,6 +3127,7 @@
               }
               let itemCxC = cuentasPorCobrar.find(c => c.tercero.toLowerCase().includes(terceroCC.trim().toLowerCase()));
               if (!itemCxC) {
+                if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
                 itemCxC = { id: Date.now(), tercero: nombreTerceroCompleto, concepto: 'Préstamo Otorgado', valorTotal: num, saldoPendiente: num, fechaInicial: fechaMov, vencimiento: fechaMov, cuentaId: cuentaSeleccionada, estado: 'Pendiente', historialPagos: [] };
                 setCuentasPorCobrar(prev => [itemCxC, ...prev]);
               } else {
@@ -3169,6 +3177,7 @@
           };
 
           const abrirModalEditarMovimiento = (m) => {
+            if (gratis && String(m.fecha || '') < inicioMesISO) { pedirOro('MIA Gratis solo permite editar movimientos del mes actual; los anteriores se pueden ver.'); return; }
             setMovimientoAEditar(m);
             setEditConcepto(m.concepto);
             setEditValorDisplay(formatearInputEnVivo(m.valor));
@@ -3199,6 +3208,8 @@
           };
 
           const eliminarMovimiento = (id) => {
+            const mv0 = movimientos.find((x) => x.id === id);
+            if (gratis && mv0 && String(mv0.fecha || '') < inicioMesISO) { pedirOro('MIA Gratis solo permite borrar movimientos del mes actual.'); return; }
             if (window.confirm('¿Estás seguro de eliminar este movimiento?')) {
               const mm = movimientos.find(x => x.id === id);
               if (mm && mm.factura) { borrarFacturaNube(tokenFact, mm.factura.path).then(() => setTimeout(recargarFacturas, 300)); }
@@ -3248,6 +3259,8 @@
             const saldoBruto = obtenerNumeroLimpio(nuevoSaldoInitDisplay);
             const saldo = tipoN.pasivo ? -Math.abs(saldoBruto) : saldoBruto;
             const diaN = parseInt(nuevoDia, 10);
+            if (gratis && tipoN.pasivo) { pedirOro('Tarjetas de crédito y créditos con avisos de pago.'); return; }
+            if (gratis && cuentas.filter((c) => !c.archivada).length >= LIM_CUENTAS_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CUENTAS_GRATIS + ' cuentas.'); return; }
             if (tipoN.pasivo && !(diaN >= 1 && diaN <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
             if (!nuevoNombre.trim()) {
               notificar('Falta el nombre', 'Ingresa el nombre del banco o cuenta.');
@@ -3270,6 +3283,7 @@
           };
 
           const guardarCxC = () => {
+            if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
             const num = obtenerNumeroLimpio(saldoInicialCxCDisplay);
             const terceroCompleto = `${terceroNombreReg.trim()} (${terceroCCReg.trim()})`;
             if (!terceroCCReg.trim() || !terceroNombreReg.trim() || isNaN(num) || num <= 0) {
@@ -3285,6 +3299,7 @@
           };
 
           const guardarCxP = () => {
+            if (gratis && cuentasPorCobrar.length + cuentasPorPagar.length >= LIM_CARTERA_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CARTERA_GRATIS + ' cuentas por cobrar o pagar.'); return; }
             const num = obtenerNumeroLimpio(saldoInicialCxPDisplay);
             const terceroCompleto = `${terceroNombreRegP.trim()} (${terceroCCRegP.trim()})`;
             if (!terceroCCRegP.trim() || !terceroNombreRegP.trim() || isNaN(num) || num <= 0) {
@@ -3310,6 +3325,7 @@
           const abonoDe = (i) => Math.max(0, (Number(i.valorTotal) || 0) - (Number(i.saldoPendiente) || 0));
 
           const exportarReporteCarteraCSV = () => {
+            if (gratis) { pedirOro('Exportar reportes a Excel.'); return; }
             let csvContent = "\uFEFFCC / NIT,Tercero,Concepto,Valor Total,Abono,Saldo Pendiente,Fecha Inicial,Vencimiento,Estado\n";
             listaDeudasReporte.forEach(i => {
               const match = i.tercero.match(/^(.*?)\s*\(([^)]+)\)$/);
@@ -3336,6 +3352,7 @@
           `;
 
           const exportarReporteCarteraPDF = () => {
+            if (gratis) { pedirOro('Exportar reportes a PDF.'); return; }
             const contenidoHtml = `
               <html><head><meta charset="UTF-8"><title>Reporte de Cartera - MIA</title><style>${estiloReporte}</style></head>
               <body>
@@ -3590,15 +3607,15 @@
                   </div>
                 </div>
               )}
-              {soloLectura && (
-                <div data-test="banner-lectura" className="bg-[#D4AF37] text-[#0D211A] text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
-                  <span>🔒 Tu prueba terminó: solo puedes ver tus datos</span>
-                  <a href={URL_COMPRA} target="_blank" rel="noopener" className="bg-[#0D211A] text-[#D4AF37] px-3 py-1 rounded-lg shrink-0">Adquirir</a>
+              {gratis && (
+                <div data-test="banner-gratis" className="bg-[#16382D] border-b border-[#D4AF37]/40 text-[#D4AF37] text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
+                  <span>🆓 MIA Gratis · pasa a MIA Oro y úsala sin límites</span>
+                  <a href={URL_COMPRA} target="_blank" rel="noopener" className="bg-[#D4AF37] text-[#0D211A] px-3 py-1 rounded-lg shrink-0">Adquirir Oro</a>
                 </div>
               )}
               {acceso && acceso.tipo === 'prueba' && (
                 <div className="bg-[#D4AF37] text-[#0D211A] text-xs font-bold px-4 py-2 flex items-center justify-between gap-2">
-                  <span>🎁 Prueba gratis: te {acceso.dias === 1 ? 'queda 1 día' : 'quedan ' + acceso.dias + ' días'}</span>
+                  <span>🥇 Prueba de MIA Oro: te {acceso.dias === 1 ? 'queda 1 día' : 'quedan ' + acceso.dias + ' días'}</span>
                   <a href={URL_COMPRA} target="_blank" rel="noopener" className="bg-[#0D211A] text-[#D4AF37] px-3 py-1 rounded-lg">Adquirir</a>
                 </div>
               )}
@@ -3791,12 +3808,12 @@
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Indicadores financieros</span><span className="block text-xs text-slate-400">Tu semáforo financiero, dólar, euro, petróleo, UVR, DTF, usura y más</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
-                        <button onClick={() => setMultiSub('vehiculo')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                        <button onClick={() => { if (gratis) { pedirOro('Vehículo: tanqueo, mantenimiento, SOAT y gastos.'); return; } setMultiSub('vehiculo'); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🚗</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Vehículo</span><span className="block text-xs text-slate-400">Tanqueo, mantenimiento, SOAT, tecno y gastos de tu carro o moto</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
-                        <button onClick={() => setMultiSub('caja')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                        <button onClick={() => { if (gratis) { pedirOro('Caja Fuerte para tus claves.'); return; } setMultiSub('caja'); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🔐</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Caja Fuerte</span><span className="block text-xs text-slate-400">Guarda con clave tus contraseñas de correos, bancos y más</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
@@ -3809,7 +3826,7 @@
                       </div>
                     )}
                     {multiSub === 'indicadores' && (
-                      <IndicadoresVista token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
+                      <IndicadoresVista basico={gratis} onOro={() => pedirOro('Ver todos los indicadores (euro, UVR, DTF, usura, IPC, petróleo).')} token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
                     )}
                     {multiSub === 'caja' && (
                       <CajaFuerteVista caja={cajaFuerte} setCaja={setCajaFuerte} onVolver={() => setMultiSub(null)} />
@@ -3825,9 +3842,9 @@
                         </div>
                         <p className="text-[13px] text-emerald-300 mb-4">Juegos para relajarte y aprender de tu plata.</p>
                         {(window.MIA_JUEGOS ? window.MIA_JUEGOS.lista : []).map((j) => (
-                          <button key={j.id} onClick={() => setJuegoActual(j.id)} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <button key={j.id} onClick={() => { if (gratis && !JUEGOS_GRATIS.includes(j.id)) { pedirOro('Este juego es de MIA Oro. En MIA Gratis tienes Trivia del Ahorro y Gasto o Ingreso.'); return; } setJuegoActual(j.id); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                             <span className="text-3xl">{j.icono}</span>
-                            <span className="flex-1"><span className="block text-base font-bold text-slate-100">{j.titulo}</span><span className="block text-xs text-slate-400">{j.desc}</span></span>
+                            <span className="flex-1"><span className="block text-base font-bold text-slate-100">{gratis && !JUEGOS_GRATIS.includes(j.id) ? '🔒 ' : ''}{j.titulo}</span><span className="block text-xs text-slate-400">{j.desc}</span></span>
                             <span className="text-[#D4AF37] font-bold">›</span>
                           </button>
                         ))}
@@ -3843,7 +3860,7 @@
                   <div>
                     <div className="flex justify-between items-center mb-3">
                       <h3 className="text-base font-bold text-slate-100">{t.cuentasTitulo}</h3>
-                      <button onClick={() => setModalNuevaCuenta(true)} className="bg-[#10B981] text-[#0D211A] px-4 py-2 rounded-full text-xs font-extrabold shadow-lg">{t.crearCuentaBtn}</button>
+                      <button onClick={() => { if (gratis && cuentas.filter((c) => !c.archivada).length >= LIM_CUENTAS_GRATIS) { pedirOro('MIA Gratis permite hasta ' + LIM_CUENTAS_GRATIS + ' cuentas.'); return; } setModalNuevaCuenta(true); }} className="bg-[#10B981] text-[#0D211A] px-4 py-2 rounded-full text-xs font-extrabold shadow-lg">{t.crearCuentaBtn}</button>
                     </div>
                     <p className="text-[13px] text-emerald-300 mb-4">{t.cuentasSub}</p>
 
@@ -4022,10 +4039,10 @@
                       <h3 className="text-base font-bold text-slate-100">{t.reportesTitulo}</h3>
                       <button onClick={() => setTab('inicio')} className="text-xs text-emerald-400 font-bold hover:underline">‹ Inicio</button>
                     </div>
-                    <button onClick={() => setVerMovCuenta(true)} className="w-full mb-3 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                    <button onClick={() => { if (gratis) { pedirOro('Reporte de movimientos de cuentas por rango de fechas.'); return; } setVerMovCuenta(true); }} className="w-full mb-3 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
                       <span className="flex items-center gap-3"><span className="text-2xl">🏦</span><span><span className="block text-sm font-extrabold text-slate-100">Movimientos de cuentas</span><span className="block text-[11px] text-slate-400">Escoge un banco o cuenta y un rango de fechas: mira sus entradas, salidas y saldo</span></span></span>
                     </button>
-                    <button onClick={() => setVerEstados(true)} className="w-full mb-4 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
+                    <button onClick={() => { if (gratis) { pedirOro('Estados financieros (balance y resultados).'); return; } setVerEstados(true); }} className="w-full mb-4 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/50 rounded-3xl p-4 text-left shadow-md">
                       <span className="flex items-center gap-3"><span className="text-2xl">📈</span><span><span className="block text-sm font-extrabold text-slate-100">Estados financieros</span><span className="block text-[11px] text-slate-400">Estado de resultados (ingresos, gastos y utilidad) y balance general (activos, pasivos y patrimonio)</span></span></span>
                     </button>
 
