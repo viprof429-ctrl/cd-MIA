@@ -1,9 +1,7 @@
 {
-  "version": "2026-11-30.5",
+  "version": "2026-11-30.6",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Nuevos planes: MIA Oro y MIA Gratis (al terminar la prueba de 15 días)",
-    "En MIA Gratis puedes ver todo, pero algunas funciones son de MIA Oro",
-    "Al registrar ingresos y gastos puedes crear el tercero ahí mismo"
+    "Al registrar préstamos, abonos y pagos con terceros puedes escribir una observación"
   ]
 }
