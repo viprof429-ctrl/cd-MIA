@@ -2801,6 +2801,7 @@
           const [nuevoNombre, setNuevoNombre] = useState('');
           const [nuevaTarjeta, setNuevaTarjeta] = useState('');
           const [editTarjeta, setEditTarjeta] = useState('');
+          const [editTarjetasLista, setEditTarjetasLista] = useState([]);
           const soloDig4 = (v) => String(v).replace(/\D/g, '').slice(0, 4);
           const [nuevoTipo, setNuevoTipo] = useState('Ahorros');
           const [nuevoDia, setNuevoDia] = useState('');
@@ -3060,7 +3061,7 @@
             const nuevoMonto = realHoy - flujoMov;
             const diaEd = Math.min(31, Math.max(1, parseInt(editCtaDia, 10) || 0));
             if (pasivoSel && !(parseInt(editCtaDia, 10) >= 1 && parseInt(editCtaDia, 10) <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, ...(tipoSel && tipoSel.cupo ? { cupo: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { cupo: undefined }), ...(tipoSel && tipoSel.prestamo ? { prestamoInicial: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { prestamoInicial: undefined }), tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, ...(tipoSel && tipoSel.cupo ? { cupo: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { cupo: undefined }), ...(tipoSel && tipoSel.prestamo ? { prestamoInicial: obtenerNumeroLimpio(editMontoRef) > 0 ? obtenerNumeroLimpio(editMontoRef) : undefined } : { prestamoInicial: undefined }), tarjetas: Array.from(new Set([...(editTarjeta.length === 4 ? [editTarjeta] : []), ...editTarjetasLista])) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo ajustado', 'MIA ajustó el saldo inicial para que el saldo actual sea el que escribiste.');
@@ -3703,6 +3704,7 @@
                             <div className="ml-3 flex-1">
                               <h4 className="text-base font-bold text-slate-100">{c.nombre}</h4>
                               <p className="text-xs text-slate-400">Tipo: {c.tipo}{pas ? ' · cuenta de deuda' : ''}</p>
+                              {(c.tarjetas || []).length > 0 && <p data-test="tarjetas-cuenta" className="text-[11px] text-slate-300 mt-0.5">💳 {(c.tarjetas || []).map((d) => '•••• ' + d).join('  ')}</p>}
                             </div>
                             <div className="text-right">
                               <span className="text-[11px] text-slate-400">{pas ? (saldoActual > 0 ? 'Saldo a favor:' : 'Deuda actual:') : t.saldoActual}</span>
@@ -3726,10 +3728,12 @@
                             const alto = !esPrest && pct >= 80;
                             return (
                               <div data-test="barra-cupo">
-                                <div className="flex justify-between text-[11px] text-slate-300 mb-1">
+                                <div className="flex justify-between items-end gap-2 mb-2">
                                   {esPrest
-                                    ? <><span>Préstamo inicial: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Pagado a capital: <b className="text-emerald-300">{formatoCOP(Math.max(0, base - deuda), simboloMoneda)}</b> ({pct}%)</span></>
-                                    : <><span>Cupo: <b>{formatoCOP(base, simboloMoneda)}</b></span><span>Disponible: <b className={deuda > base ? 'text-red-300' : 'text-emerald-300'}>{deuda > base ? 'cupo excedido' : formatoCOP(base - deuda, simboloMoneda)}</b></span></>}
+                                    ? <><div><span className="text-[11px] text-slate-400">Préstamo inicial:</span><p className="text-base font-extrabold text-slate-100">{formatoCOP(base, simboloMoneda)}</p></div>
+                                        <div className="text-right"><span className="text-[11px] text-slate-400">Pagado a capital ({pct}%):</span><p className="text-base font-extrabold text-emerald-400">{formatoCOP(Math.max(0, base - deuda), simboloMoneda)}</p></div></>
+                                    : <><div><span className="text-[11px] text-slate-400">Cupo:</span><p className="text-base font-extrabold text-slate-100">{formatoCOP(base, simboloMoneda)}</p></div>
+                                        <div className="text-right"><span className="text-[11px] text-slate-400">Disponible:</span><p className={'text-base font-extrabold ' + (deuda > base ? 'text-red-400' : 'text-emerald-400')}>{deuda > base ? 'Cupo excedido' : formatoCOP(base - deuda, simboloMoneda)}</p></div></>}
                                 </div>
                                 <div className="h-2 rounded-full bg-[#0D211A] overflow-hidden"><div style={{ width: pct + '%' }} className={'h-full rounded-full ' + (esPrest ? 'bg-emerald-400' : (alto ? 'bg-red-400' : 'bg-[#D4AF37]'))}></div></div>
                                 {!esPrest && <p className="text-[10px] text-slate-400 mt-1">Usado {pct}% · baja con tus compras y sube con los abonos a capital.</p>}
@@ -3741,7 +3745,7 @@
                               <span className="text-[10px] font-bold text-slate-400">{pas ? 'Deuda de arranque' : t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
                               <p className="text-[14px] font-bold text-slate-200">{formatoCOP(pas ? Math.abs(c.saldoInicial) : c.saldoInicial, simboloMoneda)}</p>
                             </div>
-                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay((obtenerSaldoCuenta(c.id) < 0 && !esPasivo(c) ? '-' : '') + formatearInputEnVivo(Math.abs(obtenerSaldoCuenta(c.id)))); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setEditMontoRef(formatearInputEnVivo(c.tipo === 'Crédito' ? (c.prestamoInicial || '') : (c.cupo || ''))); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
+                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay((obtenerSaldoCuenta(c.id) < 0 && !esPasivo(c) ? '-' : '') + formatearInputEnVivo(Math.abs(obtenerSaldoCuenta(c.id)))); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditTarjetasLista(c.tarjetas || []); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setEditMontoRef(formatearInputEnVivo(c.tipo === 'Crédito' ? (c.prestamoInicial || '') : (c.cupo || ''))); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
                           </div>
                         </div>
                       );
@@ -4032,8 +4036,17 @@
                       );
                     })()}
                     <div>
-                      <label className="text-xs font-semibold text-emerald-300 block mb-1">💳 Últimos 4 dígitos de la tarjeta{cuentaAEditar && (cuentaAEditar.tarjetas || []).length ? ' (guardadas: ' + cuentaAEditar.tarjetas.join(', ') + ')' : ''}:</label>
-                      <input type="text" inputMode="numeric" placeholder="Ej: 7192" value={editTarjeta} onChange={(e) => setEditTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">💳 Últimos 4 dígitos de la tarjeta (con ellos MIA reconoce los pagos):</label>
+                      {editTarjetasLista.length > 0 && (
+                        <div className="flex flex-wrap gap-2 mb-2">
+                          {editTarjetasLista.map((d) => (
+                            <span key={d} data-test="chip-tarjeta" className="inline-flex items-center gap-1.5 bg-[#0D211A] border border-emerald-900/50 rounded-full pl-3 pr-1.5 py-1 text-xs font-bold text-slate-100">•••• {d}
+                              <button onClick={() => setEditTarjetasLista((prev) => prev.filter((x) => x !== d))} aria-label={'Quitar ' + d} className="w-5 h-5 rounded-full bg-slate-700 text-[10px] text-white">✕</button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <input type="text" inputMode="numeric" placeholder={editTarjetasLista.length ? 'Agregar otra tarjeta (4 dígitos)' : 'Ej: 7192'} value={editTarjeta} onChange={(e) => setEditTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     </div>
                     <div className="flex gap-2">
                       <button onClick={() => setModalEditarSaldo(false)} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
