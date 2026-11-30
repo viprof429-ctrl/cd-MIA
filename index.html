@@ -1925,17 +1925,19 @@
           const todas = cuentaId === 'todas';
           const cta = todas ? null : (cuentas || []).find((c) => c.id === cuentaId);
           const pas = !!cta && (cta.tipo === 'Crédito' || cta.tipo === 'Tarjeta de crédito');
-          const deCuenta = (movimientos || []).filter((x) => (todas || x.cuentaId === cuentaId) && cuentaMov((cuentas || []).find((q) => q.id === x.cuentaId), x));
+          const deCuenta = (movimientos || []).filter((x) => todas || x.cuentaId === cuentaId);
+          const previo = (x) => !cuentaMov((cuentas || []).find((q) => q.id === x.cuentaId), x);
           const val = (x) => Number(x.valor) || 0;
-          const neto = (x) => (x.tipo === 'Ingreso' ? val(x) : -val(x));
-          const base = todas ? (cuentas || []).reduce((a, c) => a + (Number(c.saldoInicial) || 0), 0) : (Number(cta && cta.saldoInicial) || 0);
+          const neto = (x) => (previo(x) ? 0 : (x.tipo === 'Ingreso' ? val(x) : -val(x)));
+          const baseDe = (c) => (c && (!c.corteManual || String(c.fechaSaldoInicial || '') <= rango[1])) ? (Number(c.saldoInicial) || 0) : 0;
+          const base = todas ? (cuentas || []).reduce((a, c) => a + baseDe(c), 0) : baseDe(cta);
           const antes = deCuenta.filter((x) => String(x.fecha || '') < rango[0]).reduce((a, x) => a + neto(x), 0);
           const saldoIni = base + antes;
           const orden = deCuenta.filter((x) => String(x.fecha || '') >= rango[0] && String(x.fecha || '') <= rango[1]).sort((a, b) => (String(a.fecha) === String(b.fecha) ? a.id - b.id : (String(a.fecha) < String(b.fecha) ? -1 : 1)));
           let acum = saldoIni;
           const filas = orden.map((x) => { acum += neto(x); return { x, saldo: acum }; });
-          const entradas = orden.filter((x) => x.tipo === 'Ingreso').reduce((a, x) => a + val(x), 0);
-          const salidas = orden.filter((x) => x.tipo === 'Gasto').reduce((a, x) => a + val(x), 0);
+          const entradas = orden.filter((x) => x.tipo === 'Ingreso' && !previo(x)).reduce((a, x) => a + val(x), 0);
+          const salidas = orden.filter((x) => x.tipo === 'Gasto' && !previo(x)).reduce((a, x) => a + val(x), 0);
           const saldoFin = saldoIni + entradas - salidas;
           const visibles = filas.filter((r) => filtro === 'todos' || (filtro === 'entradas' ? r.x.tipo === 'Ingreso' : r.x.tipo === 'Gasto'));
           const nombreCta = (id) => { const c = (cuentas || []).find((q) => q.id === id); return c ? c.nombre : ''; };
@@ -2005,7 +2007,7 @@
                   </div>
                   <div className="text-right shrink-0">
                     <div className={'text-[13px] font-extrabold ' + (r.x.tipo === 'Ingreso' ? 'text-emerald-300' : 'text-red-300')}>{r.x.tipo === 'Ingreso' ? '+' : '-'}{f(val(r.x))}</div>
-                    {!todas && <div className="text-[10px] text-slate-400">{etqSaldo}: {f(sv(r.saldo))}</div>}
+                    {previo(r.x) ? <div className="text-[10px] text-amber-300/80">Anterior al saldo de arranque</div> : (!todas && <div className="text-[10px] text-slate-400">{etqSaldo}: {f(sv(r.saldo))}</div>)}
                   </div>
                 </div>
               ))}
