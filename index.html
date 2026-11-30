@@ -1460,6 +1460,81 @@
           );
         };
 
+        // ===== Tipos de cuenta, deudas (crédito y tarjeta) y avisos de pago =====
+        const TIPOS_CUENTA = [
+          { v: 'Ahorros', e: '🏦', n: 'Cuenta de ahorros' },
+          { v: 'Corriente', e: '🏦', n: 'Cuenta corriente' },
+          { v: 'Bajo costo', e: '📱', n: 'Cuenta de bajo costo' },
+          { v: 'Crédito', e: '🏛️', n: 'Crédito', pasivo: true },
+          { v: 'Tarjeta de crédito', e: '💳', n: 'Tarjeta de crédito', pasivo: true },
+          { v: 'Otro', e: '🗂️', n: 'Otro' }
+        ];
+        const esPasivo = (c) => !!c && (c.tipo === 'Crédito' || c.tipo === 'Tarjeta de crédito');
+        const iconoTipoCuenta = (tipo) => { const x = TIPOS_CUENTA.find((t) => t.v === tipo); return x ? x.e : (tipo === 'Efectivo' ? '💵' : tipo === 'Billetera' ? '📱' : '🏦'); };
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const ymdFecha = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+        const fechaDePago = (anio, mes0, dia) => new Date(anio, mes0, Math.min(Number(dia), new Date(anio, mes0 + 1, 0).getDate()));
+        const claveCiclo = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+        // primer pago a partir de hoy (para empezar a avisar desde el próximo vencimiento)
+        const inicioAvisos = (dia, ahora) => {
+          const hoy0 = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+          let d = fechaDePago(ahora.getFullYear(), ahora.getMonth(), dia);
+          if (d < hoy0) d = fechaDePago(ahora.getFullYear(), ahora.getMonth() + 1, dia);
+          return ymdFecha(d);
+        };
+        // ciclo pendiente (el primer pago sin confirmar desde que se configuró)
+        const cicloPendiente = (c, ahora) => {
+          if (!esPasivo(c) || !c.diaPago) return null;
+          const pag = c.pagados || [];
+          const ini = c.inicioAvisos || inicioAvisos(c.diaPago, ahora);
+          const ini0 = new Date(ini + 'T00:00:00');
+          let y = ini0.getFullYear(), m = ini0.getMonth();
+          const hoy0 = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+          for (let k = 0; k < 48; k++) {
+            const due = fechaDePago(y, m, c.diaPago);
+            if (due >= ini0 && !pag.includes(claveCiclo(due))) {
+              const dias = Math.round((due - hoy0) / 86400000);
+              return { due, dias, clave: claveCiclo(due) };
+            }
+            m++; if (m > 11) { m = 0; y++; }
+          }
+          return null;
+        };
+        // avisos: desde las 8 am del día anterior, y el día del pago y siguientes a las 8 am y a las 2 pm, hasta confirmar
+        const avisoActivo = (info, ahora) => !!info && (info.dias < 1 ? true : (info.dias === 1 && ahora.getHours() >= 8));
+        const turnoAviso = (ahora) => {
+          const h = ahora.getHours(); const d = new Date(ahora);
+          if (h < 8) { d.setDate(d.getDate() - 1); return ymdFecha(d) + '-pm'; }
+          return ymdFecha(d) + (h < 14 ? '-am' : '-pm');
+        };
+        const textoVence = (info) => info.dias > 1 ? 'Vence en ' + info.dias + ' días' : info.dias === 1 ? 'Vence mañana' : info.dias === 0 ? 'Vence hoy' : 'Venció hace ' + (-info.dias) + (info.dias === -1 ? ' día' : ' días');
+        const AvisosPago = ({ avisos, simbolo, onPagar, onLuego, permisoNotif, onPermiso }) => {
+          if (!avisos.length) return null;
+          return (
+            <div className="px-4 pt-3 space-y-2">
+              {avisos.map((a) => {
+                const urgente = a.info.dias <= 0;
+                return (
+                  <div key={a.cuenta.id} className={'rounded-2xl p-3 border ' + (urgente ? 'bg-red-950/40 border-red-500/50' : 'bg-amber-950/30 border-amber-500/40')}>
+                    <div className="flex items-start gap-2">
+                      <span className="text-xl">{urgente ? '⏰' : '🔔'}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className={'text-[13px] font-extrabold ' + (urgente ? 'text-red-200' : 'text-amber-200')}>{textoVence(a.info)}: {a.cuenta.nombre}</p>
+                        <p className="text-[11px] text-slate-300">{a.cuenta.tipo} · Pago del {a.info.due.getDate()}/{a.info.due.getMonth() + 1}/{a.info.due.getFullYear()} · Debes {formatoCOP(a.deuda, simbolo)}</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-2 mt-2.5">
+                      <button onClick={() => onPagar(a.cuenta, a.info)} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">Ya pagué</button>
+                      <button onClick={() => onLuego(a.cuenta, a.info)} className="flex-1 bg-slate-700 text-white font-bold py-2 rounded-xl text-xs">Recordarme más tarde</button>
+                    </div>
+                  </div>
+                );
+              })}
+              {permisoNotif === 'default' && <button onClick={onPermiso} className="w-full text-[11px] text-emerald-300 font-bold underline">🔔 Activar avisos en el teléfono (mientras tengas MIA abierta)</button>}
+            </div>
+          );
+        };
+
         const IndicadoresVista = ({ token, movimientos, patrimonio, cxc, cxp, simbolo, onVolver }) => {
           const [pestana, setPestana] = React.useState('mios');
           const [items, setItems] = React.useState(null);
@@ -1488,7 +1563,7 @@
           // ---- Mis indicadores (se calculan con los datos de la persona) ----
           const hoy = new Date();
           const mesActual = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
-          const movs = (movimientos || []).map((m) => ({ tipo: m.tipo, valor: Number(m.valor) || 0, mes: String(m.fecha || '').slice(0, 7), cat: m.categoria || 'Otros' }));
+          const movs = (movimientos || []).filter((m) => !m.transferencia).map((m) => ({ tipo: m.tipo, valor: Number(m.valor) || 0, mes: String(m.fecha || '').slice(0, 7), cat: m.categoria || 'Otros' }));
           const sum = (arr) => arr.reduce((a, m) => a + m.valor, 0);
           const delMes = movs.filter((m) => m.mes === mesActual);
           const ingMes = sum(delMes.filter((m) => m.tipo === 'Ingreso'));
@@ -2193,7 +2268,16 @@
           const [nuevaTarjeta, setNuevaTarjeta] = useState('');
           const [editTarjeta, setEditTarjeta] = useState('');
           const soloDig4 = (v) => String(v).replace(/\D/g, '').slice(0, 4);
-          const [nuevoTipo, setNuevoTipo] = useState('Banco');
+          const [nuevoTipo, setNuevoTipo] = useState('Ahorros');
+          const [nuevoDia, setNuevoDia] = useState('');
+          const [editCtaTipo, setEditCtaTipo] = useState('Ahorros');
+          const [editCtaDia, setEditCtaDia] = useState('');
+          const [pagoModal, setPagoModal] = useState(null);
+          const [pagoMonto, setPagoMonto] = useState('');
+          const [pagoOrigen, setPagoOrigen] = useState('');
+          const [ahoraTick, setAhoraTick] = useState(Date.now());
+          const [permisoNotif, setPermisoNotif] = useState(typeof Notification !== 'undefined' ? Notification.permission : 'denied');
+          useEffect(() => { const i = setInterval(() => setAhoraTick(Date.now()), 60000); const v = () => setAhoraTick(Date.now()); document.addEventListener('visibilitychange', v); return () => { clearInterval(i); document.removeEventListener('visibilitychange', v); }; }, []);
           const [nuevoSaldoInitDisplay, setNuevoSaldoInitDisplay] = useState('');
 
           const [modalEditarSaldo, setModalEditarSaldo] = useState(false);
@@ -2223,6 +2307,39 @@
           };
 
           const patrimonioTotal = cuentas.reduce((acc, c) => acc + obtenerSaldoCuenta(c.id), 0);
+          const totalDeudas = cuentas.filter(esPasivo).reduce((acc, c) => acc + Math.max(0, -obtenerSaldoCuenta(c.id)), 0);
+          const ahoraD = new Date(ahoraTick);
+          const turnoActual = turnoAviso(ahoraD);
+          const leerDescartes = () => { try { return JSON.parse(localStorage.getItem('mia_pago_desc') || '{}'); } catch (e) { return {}; } };
+          const avisosPago = cuentas.map((c) => { const info = cicloPendiente(c, ahoraD); return { cuenta: c, info, deuda: Math.max(0, -obtenerSaldoCuenta(c.id)) }; })
+            .filter((a) => avisoActivo(a.info, ahoraD) && leerDescartes()[a.cuenta.id] !== turnoActual + '|' + a.info.clave);
+          const avisosKey = avisosPago.map((a) => a.cuenta.id + a.info.clave).join(',') + turnoActual;
+          useEffect(() => {
+            if (permisoNotif !== 'granted' || !avisosPago.length) return;
+            avisosPago.forEach((a) => {
+              const k = 'mia_pago_notif_' + a.cuenta.id + '_' + a.info.clave + '_' + turnoActual;
+              try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); new Notification('MIA · ' + textoVence(a.info), { body: a.cuenta.nombre + ': pago del ' + a.info.due.getDate() + '/' + (a.info.due.getMonth() + 1) + '. Entra a MIA y marca "Ya pagué" cuando lo hagas.', icon: 'mia-apple-touch-icon-180.png', tag: k }); } catch (e) {}
+            });
+          }, [avisosKey, permisoNotif]);
+          const posponerAviso = (c, info) => { const d = leerDescartes(); d[c.id] = turnoActual + '|' + info.clave; try { localStorage.setItem('mia_pago_desc', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
+          const abrirPago = (c, info) => { setPagoModal({ cuenta: c, info: info || cicloPendiente(c, new Date()) }); setPagoMonto(''); setPagoOrigen(''); };
+          const confirmarPago = (registrar) => {
+            if (!pagoModal) return;
+            const c = pagoModal.cuenta; const info = pagoModal.info;
+            if (registrar) {
+              const monto = obtenerNumeroLimpio(pagoMonto);
+              if (!(monto > 0) || !pagoOrigen) { notificar('Faltan datos', 'Escribe el valor pagado y elige de qué cuenta salió el dinero.'); return; }
+              const base = Date.now(); const f = fechaHoy();
+              setMovimientos((prev) => [
+                { id: base, cuentaId: pagoOrigen, categoria: 'Otros Gastos', concepto: 'Pago ' + c.nombre, valor: monto, tipo: 'Gasto', fecha: f, transferencia: true, par: base + 1 },
+                { id: base + 1, cuentaId: c.id, categoria: 'Otros Ingresos', concepto: 'Pago recibido en ' + c.nombre, valor: monto, tipo: 'Ingreso', fecha: f, transferencia: true, par: base },
+                ...prev]);
+            }
+            if (info) setCuentas((prev) => prev.map((x) => x.id === c.id ? { ...x, pagados: Array.from(new Set([...(x.pagados || []), info.clave])) } : x));
+            setPagoModal(null); setAhoraTick(Date.now());
+            notificar('Pago anotado', registrar ? 'Registré el pago y bajó tu deuda. Te avisaré del siguiente vencimiento.' : 'Marqué este pago como hecho. Te avisaré del siguiente vencimiento.');
+          };
+          const pedirPermisoNotif = () => { try { Notification.requestPermission().then((r) => setPermisoNotif(r)); } catch (e) {} };
           const totalCxCPendiente = cuentasPorCobrar.reduce((acc, item) => acc + item.saldoPendiente, 0);
           const totalCxPPendiente = cuentasPorPagar.reduce((acc, item) => acc + item.saldoPendiente, 0);
           const cuentasConSaldo = cuentas.filter(c => obtenerSaldoCuenta(c.id) !== 0 || c.saldoInicial !== 0);
@@ -2384,29 +2501,37 @@
             if (window.confirm('¿Estás seguro de eliminar este movimiento?')) {
               const mm = movimientos.find(x => x.id === id);
               if (mm && mm.factura) { borrarFacturaNube(tokenFact, mm.factura.path).then(() => setTimeout(recargarFacturas, 300)); }
-              setMovimientos(prev => prev.filter(m => m.id !== id));
-              notificar('Eliminado', 'El movimiento ha sido borrado.');
+              setMovimientos(prev => prev.filter(m => m.id !== id && !(mm && mm.par && m.id === mm.par)));
+              notificar('Eliminado', mm && mm.par ? 'El movimiento y su pareja del pago de tarjeta o crédito han sido borrados.' : 'El movimiento ha sido borrado.');
             }
           };
 
           const actualizarSaldoInicial = () => {
             if (!cuentaAEditar) return;
-            const nuevoMonto = obtenerNumeroLimpio(saldoEditadoValorDisplay);
-            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
+            const tipoSel = TIPOS_CUENTA.find((x) => x.v === editCtaTipo);
+            const pasivoSel = !!(tipoSel && tipoSel.pasivo);
+            const montoEd = obtenerNumeroLimpio(saldoEditadoValorDisplay);
+            const nuevoMonto = pasivoSel ? -Math.abs(montoEd) : montoEd;
+            const diaEd = Math.min(31, Math.max(1, parseInt(editCtaDia, 10) || 0));
+            if (pasivoSel && !(parseInt(editCtaDia, 10) >= 1 && parseInt(editCtaDia, 10) <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
+            setCuentas((prev) => prev.map((c) => (c.id === cuentaAEditar.id ? { ...c, tipo: editCtaTipo, icono: (tipoSel ? tipoSel.e : c.icono), ...(pasivoSel ? { diaPago: diaEd, inicioAvisos: (Number(c.diaPago) === diaEd && c.inicioAvisos) ? c.inicioAvisos : inicioAvisos(diaEd, new Date()), pagados: (Number(c.diaPago) === diaEd ? (c.pagados || []) : []) } : { diaPago: undefined, inicioAvisos: undefined, pagados: undefined }), saldoInicial: nuevoMonto, fechaSaldoInicial: fechaSaldoEditado, tarjetas: editTarjeta.length === 4 ? Array.from(new Set([editTarjeta, ...(c.tarjetas || [])])) : (c.tarjetas || []) } : c)));
             setModalEditarSaldo(false);
             setCuentaAEditar(null);
             notificar('Saldo Actualizado', 'El saldo inicial y su fecha han sido modificados.');
           };
 
           const guardarNuevaCuenta = () => {
-            const saldo = obtenerNumeroLimpio(nuevoSaldoInitDisplay);
+            const tipoN = TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || TIPOS_CUENTA[0];
+            const saldoBruto = obtenerNumeroLimpio(nuevoSaldoInitDisplay);
+            const saldo = tipoN.pasivo ? -Math.abs(saldoBruto) : saldoBruto;
+            const diaN = parseInt(nuevoDia, 10);
+            if (tipoN.pasivo && !(diaN >= 1 && diaN <= 31)) { notificar('Falta la fecha de pago', 'Escribe el día del mes en que debes pagar (1 a 31).'); return; }
             if (!nuevoNombre.trim()) {
               notificar('Falta el nombre', 'Ingresa el nombre del banco o cuenta.');
               return;
             }
-            const iconos = { Efectivo: '💵', Banco: '🏦', Billetera: '📱' };
-            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: iconos[nuevoTipo], ...(nuevaTarjeta.length === 4 ? { tarjetas: [nuevaTarjeta] } : {}) }]);
-            setNuevoNombre(''); setNuevaTarjeta('');
+            setCuentas((prev) => [...prev, { id: Date.now().toString(), nombre: nuevoNombre.trim(), tipo: nuevoTipo, saldoInicial: saldo, fechaSaldoInicial: fechaHoy(), icono: tipoN.e, ...(tipoN.pasivo ? { diaPago: diaN, inicioAvisos: inicioAvisos(diaN, new Date()), pagados: [] } : {}), ...(nuevaTarjeta.length === 4 ? { tarjetas: [nuevaTarjeta] } : {}) }]);
+            setNuevoNombre(''); setNuevaTarjeta(''); setNuevoDia(''); setNuevoTipo('Ahorros');
             setNuevoSaldoInitDisplay('');
             setModalNuevaCuenta(false);
           };
@@ -2757,6 +2882,7 @@
                 </div>
               </div>
 
+              <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
                   <div>
@@ -2778,6 +2904,7 @@
                       <div className="saldo">
                         <div className="etq">{t.patrimonio} ({monedaSeleccionada})</div>
                         <div className="monto">{formatoCOP(patrimonioTotal, simboloMoneda)}</div>
+                        {totalDeudas > 0 && <div style={{ fontSize: '10px', opacity: 0.8, marginTop: '2px' }}>Incluye deudas de créditos y tarjetas: -{formatoCOP(totalDeudas, simboloMoneda)}</div>}
                       </div>
                       <div className="pie">
                         <button onClick={() => setModalNombre({ valor: nombreUsuario })} className={'nom' + (nombreUsuario ? '' : ' vacio')} aria-label="Cambiar nombre">{nombreUsuario || 'Pon tu nombre'}</button>
@@ -2982,6 +3109,8 @@
 
                     {cuentas.map((c) => {
                       const saldoActual = obtenerSaldoCuenta(c.id);
+                      const pas = esPasivo(c);
+                      const infoPago = pas ? cicloPendiente(c, ahoraD) : null;
                       return (
                         <div key={c.id} className="bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 space-y-3">
                           <div className="flex items-center">
@@ -2990,19 +3119,27 @@
                             </button>
                             <div className="ml-3 flex-1">
                               <h4 className="text-base font-bold text-slate-100">{c.nombre}</h4>
-                              <p className="text-xs text-slate-400">Tipo: {c.tipo}</p>
+                              <p className="text-xs text-slate-400">Tipo: {c.tipo}{pas ? ' · cuenta de deuda' : ''}</p>
                             </div>
                             <div className="text-right">
-                              <span className="text-[11px] text-slate-400">{t.saldoActual}</span>
-                              <p className="text-base font-extrabold text-emerald-400">{formatoCOP(saldoActual, simboloMoneda)}</p>
+                              <span className="text-[11px] text-slate-400">{pas ? (saldoActual > 0 ? 'Saldo a favor:' : 'Deuda actual:') : t.saldoActual}</span>
+                              <p className={'text-base font-extrabold ' + (pas ? (saldoActual > 0 ? 'text-emerald-400' : 'text-red-400') : 'text-emerald-400')}>{formatoCOP(pas ? Math.abs(saldoActual) : saldoActual, simboloMoneda)}</p>
                             </div>
                           </div>
+                          {pas && (
+                            <div className="flex items-center justify-between gap-2 bg-[#112A20] rounded-2xl px-3 py-2">
+                              <div className="text-[11px] text-slate-300 min-w-0">
+                                {c.diaPago ? <><b>Pagas el día {c.diaPago}</b>{infoPago ? <> · <span className={infoPago.dias <= 1 ? 'text-amber-300 font-bold' : ''}>{textoVence(infoPago)}</span></> : null}</> : <span className="text-amber-300 font-bold">Falta el día de pago: toca Modificar</span>}
+                              </div>
+                              {c.diaPago && <button onClick={() => abrirPago(c, infoPago)} className="shrink-0 bg-[#10B981] text-[#0D211A] font-extrabold px-3 py-1.5 rounded-xl text-[11px]">Registrar pago</button>}
+                            </div>
+                          )}
                           <div className="flex justify-between items-center pt-2 border-t border-emerald-900/40">
                             <div>
-                              <span className="text-[10px] font-bold text-slate-400">{t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
-                              <p className="text-[14px] font-bold text-slate-200">{formatoCOP(c.saldoInicial, simboloMoneda)}</p>
+                              <span className="text-[10px] font-bold text-slate-400">{pas ? 'Deuda de arranque' : t.saldoInicialLabel} (Desde: {c.fechaSaldoInicial || fechaHoy()})</span>
+                              <p className="text-[14px] font-bold text-slate-200">{formatoCOP(pas ? Math.abs(c.saldoInicial) : c.saldoInicial, simboloMoneda)}</p>
                             </div>
-                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay(formatearInputEnVivo(c.saldoInicial)); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
+                            <button onClick={() => { setCuentaAEditar(c); setSaldoEditadoValorDisplay(formatearInputEnVivo(esPasivo(c) ? Math.abs(c.saldoInicial) : c.saldoInicial)); setFechaSaldoEditado(c.fechaSaldoInicial || fechaHoy()); setEditTarjeta(''); setEditCtaTipo(c.tipo || 'Otro'); setEditCtaDia(c.diaPago ? String(c.diaPago) : ''); setModalEditarSaldo(true); }} className="bg-[#112A20] px-3.5 py-2 rounded-2xl text-xs font-bold text-emerald-300 border border-emerald-900/50">{t.modificarBtn}</button>
                           </div>
                         </div>
                       );
@@ -3195,11 +3332,24 @@
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Modificar Saldo Inicial</h3>
                     <p className="text-xs text-emerald-300 text-center">Cuenta: <strong>{cuentaAEditar?.nombre}</strong></p>
                     <div>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">Tipo de cuenta:</label>
+                      <select value={editCtaTipo} onChange={(e) => setEditCtaTipo(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none">
+                        {!TIPOS_CUENTA.some((x) => x.v === editCtaTipo) && <option value={editCtaTipo}>{editCtaTipo}</option>}
+                        {TIPOS_CUENTA.map((x) => <option key={x.v} value={x.v}>{x.e} {x.n}</option>)}
+                      </select>
+                    </div>
+                    {(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).pasivo && (
+                      <div>
+                        <label className="text-xs font-semibold text-emerald-300 block mb-1">📅 Día del mes en que pagas (1 a 31):</label>
+                        <input type="text" inputMode="numeric" placeholder="Ej: 15" value={editCtaDia} onChange={(e) => setEditCtaDia(e.target.value.replace(/\D/g, '').slice(0, 2))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                      </div>
+                    )}
+                    <div>
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">📅 Fecha de corte:</label>
                       <input type="date" value={fechaSaldoEditado} onChange={(e) => setFechaSaldoEditado(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-semibold mb-2 outline-none" />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold text-emerald-300 block mb-1">Nuevo saldo de arranque:</label>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">{(TIPOS_CUENTA.find((x) => x.v === editCtaTipo) || {}).pasivo ? 'Deuda de arranque (lo que debías en esa fecha):' : 'Nuevo saldo de arranque:'}</label>
                       <input type="text" value={saldoEditadoValorDisplay} onChange={(e) => setSaldoEditadoValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold mb-3 outline-none" />
                     </div>
                     <div>
@@ -3214,12 +3364,43 @@
                 </div>
               )}
 
+              {pagoModal && (
+                <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
+                  <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
+                    <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Ya pagué</h3>
+                    <p className="text-xs text-emerald-300 text-center"><strong>{pagoModal.cuenta.nombre}</strong>{pagoModal.info ? ' · pago del ' + pagoModal.info.due.getDate() + '/' + (pagoModal.info.due.getMonth() + 1) : ''}</p>
+                    <input type="text" inputMode="numeric" placeholder="Valor que pagaste" value={pagoMonto} onChange={(e) => setPagoMonto(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    <select value={pagoOrigen} onChange={(e) => setPagoOrigen(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none">
+                      <option value="">¿De qué cuenta salió el dinero?</option>
+                      {cuentas.filter((x) => !esPasivo(x)).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+                    </select>
+                    <p className="text-[10px] text-slate-400">Si registras el pago, baja la deuda y baja el saldo de esa cuenta. No cuenta como gasto ni ingreso en tus indicadores.</p>
+                    <button onClick={() => confirmarPago(true)} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-xs shadow">Registrar el pago y marcar pagado</button>
+                    <button onClick={() => confirmarPago(false)} className="w-full bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Solo marcar como pagado</button>
+                    <button onClick={() => setPagoModal(null)} className="w-full text-slate-400 font-bold py-1 text-xs">Cancelar</button>
+                  </div>
+                </div>
+              )}
               {modalNuevaCuenta && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
                   <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Nueva Cuenta</h3>
+                    <div>
+                      <label className="text-xs font-semibold text-emerald-300 block mb-1">Tipo de cuenta:</label>
+                      <select value={nuevoTipo} onChange={(e) => setNuevoTipo(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none">
+                        {TIPOS_CUENTA.map((x) => <option key={x.v} value={x.v}>{x.e} {x.n}</option>)}
+                      </select>
+                      <p className="text-[10px] text-slate-400 mt-1">{(TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).pasivo ? 'Es una deuda: se resta de tu patrimonio.' : 'Es dinero tuyo: se suma a tu patrimonio.'}</p>
+                    </div>
                     <input type="text" placeholder="Nombre" value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
-                    <input type="text" placeholder="Saldo Inicial" value={nuevoSaldoInitDisplay} onChange={(e) => setNuevoSaldoInitDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    <input type="text" placeholder={(TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).pasivo ? 'Deuda actual (lo que debes hoy)' : 'Saldo Inicial'} value={nuevoSaldoInitDisplay} onChange={(e) => setNuevoSaldoInitDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                    {(TIPOS_CUENTA.find((x) => x.v === nuevoTipo) || {}).pasivo && (
+                      <div>
+                        <label className="text-xs font-semibold text-emerald-300 block mb-1">📅 Día del mes en que pagas (1 a 31):</label>
+                        <input type="text" inputMode="numeric" placeholder="Ej: 15" value={nuevoDia} onChange={(e) => setNuevoDia(e.target.value.replace(/\D/g, '').slice(0, 2))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                        <p className="text-[10px] text-slate-400 mt-1">MIA te avisa desde el día anterior y el mismo día a las 8 am y a las 2 pm, hasta que marques que pagaste.</p>
+                      </div>
+                    )}
                     <div>
                       <input type="text" inputMode="numeric" placeholder="Últimos 4 dígitos de la tarjeta (opcional)" value={nuevaTarjeta} onChange={(e) => setNuevaTarjeta(soloDig4(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                       <p className="text-[10px] text-slate-400 mt-1">Así MIA reconoce el banco al pegar los mensajes de compras.</p>
