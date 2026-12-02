@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-02.2",
+  "version": "2026-12-02.3",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Nueva categoría de gasto: Viajes (MIA reconoce Airbnb, hoteles y vuelos)"
+    "Ahora puedes crear tus propias categorías de gastos e ingresos"
   ]
 }

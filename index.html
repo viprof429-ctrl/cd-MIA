@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-02.2">
+    <meta name="mia-version" content="2026-12-02.3">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -480,6 +480,7 @@
                   bienes: rawData?.bienes || [],
                   papelera: rawData?.papelera || [],
                   cajaFuerte: rawData?.cajaFuerte || null,
+                  catsPropias: rawData?.catsPropias || { Gasto: [], Ingreso: [] },
                   nombre: rawData?.nombre || '',
                   nombreOmitido: !!rawData?.nombreOmitido,
                   foto: rawData?.foto || '',
@@ -2566,8 +2567,9 @@
           const [modalNombre, setModalNombre] = useState(null); // null | { valor }
           const preguntoNombreRef = useRef(false);
 
-          const [categoriasGasto] = useState(CATEGORIAS_GASTO_BASE);
-          const [categoriasIngreso] = useState(CATEGORIAS_INGRESO_BASE);
+          const [catsPropias, setCatsPropias] = useState({ Gasto: [], Ingreso: [] });
+          const categoriasGasto = CATEGORIAS_GASTO_BASE.concat((catsPropias.Gasto || []).filter((x) => !CATEGORIAS_GASTO_BASE.includes(x)));
+          const categoriasIngreso = CATEGORIAS_INGRESO_BASE.concat((catsPropias.Ingreso || []).filter((x) => !CATEGORIAS_INGRESO_BASE.includes(x)));
 
           const [datosCargados, setDatosCargados] = useState(false);
           const [errorCarga, setErrorCarga] = useState(false);
@@ -2738,6 +2740,7 @@
                   setBienes(cloudData.bienes || []);
                   setPapelera(cloudData.papelera || []);
                   setCajaFuerte(cloudData.cajaFuerte || null);
+                  setCatsPropias(cloudData.catsPropias || { Gasto: [], Ingreso: [] });
                   setNombreUsuario(cloudData.nombre || '');
                   setNombreOmitido(!!cloudData.nombreOmitido);
                   setFotoUsuario(cloudData.foto || '');
@@ -2758,10 +2761,10 @@
             if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
               supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               });
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
@@ -2840,7 +2843,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]); setVehiculos([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null);
+            setTerceros([]); setVehiculos([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null); setCatsPropias({ Gasto: [], Ingreso: [] });
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -3470,6 +3473,18 @@
             notificar('Movimiento Actualizado', 'Los cambios se guardaron correctamente.');
           };
 
+          const crearCategoria = (tipo) => {
+            const base = tipo === 'Gasto' ? categoriasGasto : categoriasIngreso;
+            const n0 = window.prompt('Nombre de la nueva categoría de ' + (tipo === 'Gasto' ? 'gasto' : 'ingreso') + ':');
+            const n = String(n0 || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+            if (!n) return null;
+            const ya = base.find((x) => x.toLowerCase() === n.toLowerCase());
+            if (ya) { notificar('Ya existe', 'Esa categoría ya está en la lista; la seleccioné.'); return ya; }
+            setCatsPropias((p) => ({ ...p, [tipo]: (p[tipo] || []).concat([n]) }));
+            notificar('Categoría creada', 'Ya puedes usar "' + n + '" en tus movimientos.');
+            return n;
+          };
+
           const eliminarMovimiento = (id) => {
             const mv0 = movimientos.find((x) => x.id === id);
             if (gratis && mv0 && String(mv0.fecha || '') < inicioMesISO) { pedirOro('MIA Gratis solo permite borrar movimientos del mes actual.'); return; }
@@ -4080,8 +4095,9 @@
 
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.rubro}</label>
-                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; setCategoriaSeleccionada(v); setMovPasivoId(''); setMovTotalMsg(0); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
+                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; if (v === '__nueva__') { const nc = crearCategoria(tipoMovimiento); if (nc) setCategoriaSeleccionada(nc); return; } setCategoriaSeleccionada(v); setMovPasivoId(''); setMovTotalMsg(0); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
                           {(tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso).filter((cat) => !(gratis && CAT_DEUDA.includes(cat))).map((cat) => (<option key={cat} value={cat}>{cat}</option>))}
+                          <option value="__nueva__">➕ Crear categoría…</option>
                         </select>
                       </div>
 
@@ -4513,8 +4529,9 @@
                               {cuentas.filter((c) => !c.archivada || String(c.id) === String(editCuentaId)).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
                             </select></div>
                           <div><label className="text-[11px] font-semibold text-emerald-300 block mb-1">🏷️ Categoría</label>
-                            <select data-test="edit-categoria" disabled={bloqTipo} value={editCategoria} onChange={(e) => setEditCategoria(e.target.value)} className={camp + (bloqTipo ? ' opacity-60' : '')}>
+                            <select data-test="edit-categoria" disabled={bloqTipo} value={editCategoria} onChange={(e) => { const v = e.target.value; if (v === '__nueva__') { const nc = crearCategoria(editTipo); if (nc) setEditCategoria(nc); return; } setEditCategoria(v); }} className={camp + (bloqTipo ? ' opacity-60' : '')}>
                               {catsMostrar.map((c) => (<option key={c} value={c}>{c}</option>))}
+                              {!bloqTipo && <option value="__nueva__">➕ Crear categoría…</option>}
                             </select></div>
                           {bloqTipo && <p className="text-[10px] text-slate-400">Este movimiento viene de terceros o de un pago de tarjeta/crédito: el tipo y la categoría no se cambian aquí.</p>}
                         </div>
