@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-02.1",
+  "version": "2026-12-02.2",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Reporte de Cuentas por Pagar: ahora puedes ver terceros, bancos (créditos y tarjetas) o ambos"
+    "Nueva categoría de gasto: Viajes (MIA reconoce Airbnb, hoteles y vuelos)"
   ]
 }
