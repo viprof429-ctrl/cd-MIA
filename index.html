@@ -113,7 +113,7 @@
           { id: '3', nombre: 'Nequi', tipo: 'Billetera', saldoInicial: 0, fechaSaldoInicial: fechaHoy(), icono: '📱' },
         ];
 
-        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Pago tarjeta de crédito', 'Pago crédito', 'Intereses y comisiones', 'Otros Gastos'];
+        const CATEGORIAS_GASTO_BASE = ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Viajes', 'Salud', 'Educación', 'Préstamos a Clientes', 'Pago a Terceros', 'Pago tarjeta de crédito', 'Pago crédito', 'Intereses y comisiones', 'Otros Gastos'];
         const CATEGORIAS_INGRESO_BASE = ['Salario / Nómina', 'Ventas / Negocio', 'Abono de Terceros', 'Préstamo de Terceros', 'Otros Ingresos'];
 
         const formatoCOP = (valor, monedaSimbolo = '$') => {
@@ -239,6 +239,7 @@
             if (/supermercado|\bsuper\b|carnes|carnicer|fruver|abarrote|minimercado|surtimax|makro|pricesmart|\bd1\b|exito|\bara\b|olimpica|jumbo|tienda|restaurante|rappi|domicilio|mercado|panader|carulla|frisby|crepes|pizza/.test(n)) categoria = 'Alimentación';
             else if (/uber|didi|cabify|taxi|gasolina|terpel|primax|peaje|transmilenio|tullave|sitp|parqueadero|beat/.test(n)) categoria = 'Transporte';
             else if (/\bepm\b|codensa|enel|acueducto|claro|movistar|tigo|\betb\b|internet|arriendo|gas natural|vanti|energia|agua/.test(n)) categoria = 'Servicios / Hogar';
+            else if (/airbnb|booking|hotel|hostal|avianca|latam|viva air|wingo|despegar|tiquete|vuelo|hospedaje/.test(n)) categoria = 'Viajes';
             else if (/cine|netflix|spotify|disney|\bbar\b|concierto|cinecolombia|hbo|prime video|youtube/.test(n)) categoria = 'Ocio / Salidas';
             else if (/farmacia|drogas|drogueria|cruz verde|\beps\b|clinica|medic|hospital|odontolog/.test(n)) categoria = 'Salud';
             else if (/colegio|universidad|curso|matricula|academia|icetex/.test(n)) categoria = 'Educación';
