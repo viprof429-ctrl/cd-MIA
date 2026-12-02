@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-02.4">
+    <meta name="mia-version" content="2026-12-02.5">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -123,18 +123,82 @@
           return `${signo}${monedaSimbolo} ${valorAbs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
         };
 
+        // Los campos de dinero aceptan operaciones: 450320+150000, 1000000-250000, 50000×3, 900000÷3
+        const normalizarOps = (x) => String(x == null ? '' : x).replace(/[*xX]/g, '×').replace(/\//g, '÷').replace(/[−–]/g, '-');
+        const evaluarExpresion = (str) => {
+          const t = normalizarOps(str);
+          const partes = t.match(/\d[\d.,]*|[+\-×÷]/g) || [];
+          const nums = [], ops = [];
+          let esperaNum = true;
+          for (const p of partes) {
+            if (/^\d/.test(p)) { if (!esperaNum) return null; nums.push(parseInt(p.replace(/\D/g, ''), 10) || 0); esperaNum = false; }
+            else { if (esperaNum) { if (nums.length) ops[ops.length - 1] = p; continue; } ops.push(p); esperaNum = true; }
+          }
+          if (esperaNum && ops.length) ops.pop();
+          if (!nums.length) return null;
+          // primero × y ÷, luego + y -
+          const n2 = [nums[0]], o2 = [];
+          for (let i = 0; i < ops.length; i++) {
+            const b = nums[i + 1];
+            if (ops[i] === '×') n2[n2.length - 1] = n2[n2.length - 1] * b;
+            else if (ops[i] === '÷') n2[n2.length - 1] = b ? n2[n2.length - 1] / b : 0;
+            else { o2.push(ops[i]); n2.push(b); }
+          }
+          let r = n2[0];
+          for (let i = 0; i < o2.length; i++) r = o2[i] === '+' ? r + n2[i + 1] : r - n2[i + 1];
+          return Math.max(0, Math.round(r));
+        };
+        const tieneOperacion = (str) => /\d\s*[+\-×÷*xX\/−]\s*\d/.test(String(str || ''));
+
         const formatearInputEnVivo = (inputStr) => {
           if (!inputStr) return '';
-          const limpio = inputStr.toString().replace(/\D/g, '');
-          if (!limpio) return '';
-          return Number(limpio).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+          const t = normalizarOps(inputStr);
+          const partes = t.match(/\d[\d.,]*|[+\-×÷]/g) || [];
+          let out = '';
+          for (const p of partes) {
+            if (/^\d/.test(p)) {
+              const limpio = p.replace(/\D/g, '');
+              out += Number(limpio).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+            } else if (out && /\d$/.test(out)) out += p;
+            else if (out) out = out.slice(0, -1) + p;
+          }
+          return out;
         };
 
         const obtenerNumeroLimpio = (inputStr) => {
           if (!inputStr) return 0;
+          if (tieneOperacion(inputStr)) { const r = evaluarExpresion(inputStr); return r == null ? 0 : r; }
           return parseInt(inputStr.toString().replace(/\D/g, ''), 10) || 0;
         };
 
+        // Campo de dinero con calculadora: botones + − × ÷, resultado en vivo, Enter/OK para dejar el resultado
+        const CampoMonto = ({ value, onValor, placeholder, className, dataTest, inputMode }) => {
+          const ref = useRef(null);
+          const [foco, setFoco] = useState(false);
+          const hayOp = tieneOperacion(value);
+          const res = hayOp ? obtenerNumeroLimpio(value) : null;
+          const resolver = () => { if (hayOp) onValor(formatearInputEnVivo(String(res))); };
+          const poner = (op) => { const v = String(value || ''); if (!/\d$/.test(v)) return; onValor(v + op); };
+          return (
+            <div>
+              <input ref={ref} data-test={dataTest} type="text" inputMode={inputMode} placeholder={placeholder} value={value}
+                onFocus={() => setFoco(true)}
+                onBlur={() => { setFoco(false); resolver(); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); resolver(); } }}
+                onChange={(e) => onValor(formatearInputEnVivo(e.target.value))} className={className} />
+              {(foco || hayOp) && (
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  {['+', '-', '×', '÷'].map((op) => (
+                    <button key={op} type="button" data-test={'op-' + op} onPointerDown={(e) => e.preventDefault()} onClick={() => { poner(op); if (ref.current) ref.current.focus(); }} className="w-9 h-8 rounded-lg bg-[#112A20] border border-emerald-900/50 text-emerald-300 font-bold text-base active:scale-95">{op}</button>
+                  ))}
+                  {hayOp && (
+                    <button type="button" data-test="op-resultado" onPointerDown={(e) => e.preventDefault()} onClick={resolver} className="ml-auto px-3 h-8 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-200 text-xs font-bold">= {String(res).replace(/\B(?=(\d{3})+(?!\d))/g, '.')} ✓</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        };
 
         // ===== Leer mensajes del banco (todo se procesa en el celular, no se envía a ningún servidor) =====
         const normBanco = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -495,6 +559,14 @@
               console.error("Error cargando de la nube:", err);
               return 'error';
             }
+          },
+          async versionNube(token, userId) {
+            try {
+              const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?user_id=eq.${userId}&select=updated_at`, { method: 'GET', headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` } });
+              if (!res.ok) return null;
+              const rows = await res.json();
+              return rows && rows[0] ? rows[0].updated_at : null;
+            } catch (e) { return null; }
           },
           async guardarDatosNube(token, userId, jsonData, version) {
             // Candado: solo guarda si la nube sigue igual a como la cargó esta pantalla; si otra pantalla guardó antes, avisa (conflicto) en vez de pisar.
@@ -2789,6 +2861,8 @@
           const sincronizarConNube = async (avisar) => {
             const ses = sesionRef.current || sesion;
             if (!ses || !ses.access_token || !datosCargadosRef.current || lecturaRef.current) return;
+            const vNube = await supabaseApi.versionNube(ses.access_token, ses.user_id);
+            if (!vNube || vNube === versionNubeRef.current) return;
             const nube = await supabaseApi.cargarDatosNube(ses.access_token, ses.user_id);
             if (!nube || typeof nube !== 'object' || !nube.cuentas) return;
             if (nube.version && nube.version === versionNubeRef.current) return;
@@ -2815,7 +2889,8 @@
           useEffect(() => {
             const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(true)); } };
             document.addEventListener('visibilitychange', alVolver);
-            return () => document.removeEventListener('visibilitychange', alVolver);
+            const reloj = setInterval(() => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(true)); } }, 30000);
+            return () => { document.removeEventListener('visibilitychange', alVolver); clearInterval(reloj); };
           }, [sesion]);
 
           const manejarLogin = async () => {
@@ -4176,11 +4251,11 @@
                           )}
                           <div>
                             <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Capital (lo que baja tu deuda):</label>
-                            <input data-test="deuda-capital" type="text" inputMode="numeric" placeholder="Ej: 400.000" value={movCapital} onChange={(e) => { const v = formatearInputEnVivo(e.target.value); setMovCapital(v); if (movTotalMsg > 0) { const c = obtenerNumeroLimpio(v) || 0; setMovInteres(c > 0 && c < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - c)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                            <CampoMonto dataTest="deuda-capital" inputMode="numeric" placeholder="Ej: 400.000" value={movCapital} onValor={(v) => { setMovCapital(v); if (movTotalMsg > 0) { const c = obtenerNumeroLimpio(v) || 0; setMovInteres(c > 0 && c < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - c)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
                           </div>
                           <div>
                             <label className="text-[11px] font-semibold text-emerald-300 block mb-1">Intereses, seguros y comisiones del pago:</label>
-                            <input data-test="deuda-interes" type="text" inputMode="numeric" placeholder="Ej: 35.000" value={movInteres} onChange={(e) => { const v = formatearInputEnVivo(e.target.value); setMovInteres(v); if (movTotalMsg > 0) { const i = obtenerNumeroLimpio(v) || 0; setMovCapital(i < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - i)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                            <CampoMonto dataTest="deuda-interes" inputMode="numeric" placeholder="Ej: 35.000" value={movInteres} onValor={(v) => { setMovInteres(v); if (movTotalMsg > 0) { const i = obtenerNumeroLimpio(v) || 0; setMovCapital(i < movTotalMsg ? formatearInputEnVivo(String(movTotalMsg - i)) : ''); } }} className="w-full bg-[#112A20] text-white rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
                           </div>
                           {movTotalMsg > 0 && (<p data-test="aviso-total" className="text-[11px] text-[#D4AF37]">El mensaje dice {formatoCOP(movTotalMsg, simboloMoneda)}. Escribe el capital y los intereses y seguros se calculan solos (o al revés).</p>)}
                           <div className="flex justify-between items-center bg-[#112A20] rounded-xl px-3 py-2">
@@ -4191,7 +4266,7 @@
                           <input data-test="observacion" type="text" placeholder="Observación (opcional)" value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#112A20] text-slate-100 rounded-xl p-3 border border-emerald-900/40 text-sm outline-none" />
                         </div>
                       )}
-                      {!esCatDeuda && (<input type="text" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onChange={(e) => setValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />)}
+                      {!esCatDeuda && (<CampoMonto dataTest="valor-mov" placeholder={t.valorPlaceholder(monedaSeleccionada)} value={valorDisplay} onValor={setValorDisplay} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold" />)}
                       {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
                         (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
                         <input data-test="observacion" type="text" placeholder="Observación (opcional)" value={concepto} onChange={(e) => setConcepto(e.target.value)} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none focus:border-[#D4AF37]" />
@@ -4590,7 +4665,7 @@
                       );
                     })()}
                     <input type="text" value={editConcepto} onChange={(e) => setEditConcepto(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
-                    <input type="text" value={editValorDisplay} onChange={(e) => setEditValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold outline-none" />
+                    <CampoMonto dataTest="valor-edit" value={editValorDisplay} onValor={setEditValorDisplay} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold outline-none" />
                     {<AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={editFactura} setFactura={setEditFactura} archivos={archivosFact || []} diferir={true} onSubida={() => {}} />}
                     <div className="flex gap-2">
                       <button onClick={() => { if (editFactura && (!movimientoAEditar || !movimientoAEditar.factura || movimientoAEditar.factura.path !== editFactura.path)) borrarFacturaNube(tokenFact, editFactura.path); setModalEditarMovimiento(false); }} className="flex-1 bg-slate-700 text-white font-bold py-3 rounded-2xl text-xs">Cancelar</button>
@@ -4712,11 +4787,11 @@
                     <p className="text-xs text-emerald-300 text-center"><strong>{pagoModal.cuenta.nombre}</strong>{pagoModal.info ? ' · pago del ' + pagoModal.info.due.getDate() + '/' + (pagoModal.info.due.getMonth() + 1) : ''}</p>
                     <div>
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">Capital (lo que baja tu deuda):</label>
-                      <input type="text" inputMode="numeric" placeholder="Ej: 400.000" value={pagoMonto} onChange={(e) => setPagoMonto(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                      <CampoMonto inputMode="numeric" placeholder="Ej: 400.000" value={pagoMonto} onValor={setPagoMonto} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     </div>
                     <div>
                       <label className="text-xs font-semibold text-emerald-300 block mb-1">Intereses y comisiones del pago:</label>
-                      <input type="text" inputMode="numeric" placeholder="Ej: 35.000" value={pagoInteres} onChange={(e) => setPagoInteres(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
+                      <CampoMonto inputMode="numeric" placeholder="Ej: 35.000" value={pagoInteres} onValor={setPagoInteres} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     </div>
                     <div className="flex justify-between items-center bg-[#112A20] rounded-2xl px-3 py-2.5">
                       <span className="text-xs font-bold text-slate-300">Total del pago</span>

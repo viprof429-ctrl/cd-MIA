@@ -1,7 +1,8 @@
 {
-  "version": "2026-12-02.4",
+  "version": "2026-12-02.5",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Más protección de tus datos: si usas MIA en varios dispositivos o pantallas, ya no se pisan los cambios entre sí"
+    "Ahora puedes sumar, restar, multiplicar y dividir dentro del campo de valor (ej: 450320+150000)",
+    "MIA se pone al día sola si usas tu cuenta en otro navegador o dispositivo"
   ]
 }
