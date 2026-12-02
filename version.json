@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-01.2",
+  "version": "2026-12-02.1",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Inicio: Movimientos Recientes se despliega al tocarlo y una torta de gastos o ingresos por concepto, por mes, mes anterior o año"
+    "Reporte de Cuentas por Pagar: ahora puedes ver terceros, bancos (créditos y tarjetas) o ambos"
   ]
 }

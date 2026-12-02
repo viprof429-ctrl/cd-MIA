@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-01.2">
+    <meta name="mia-version" content="2026-12-02.1">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -3199,6 +3199,7 @@
           const [verArchivadas, setVerArchivadas] = useState(false);
 
           const [repTipoCartera, setRepTipoCartera] = useState('CxC');
+          const [repFuente, setRepFuente] = useState('ambos');
           const [repFechaDesde, setRepFechaDesde] = useState('');
           const [repFechaHasta, setRepFechaHasta] = useState('');
           const [repTerceroBusqueda, setRepTerceroBusqueda] = useState('Todos');
@@ -3583,17 +3584,32 @@
             return true;
           });
 
+          // qué mostrar en Cuentas por Pagar: terceros, bancos o ambos
+          const soloBancos = repTipoCartera === 'CxP' && repFuente === 'bancos';
+          const listaTercerosRep = soloBancos ? [] : listaDeudasReporte;
+          // obligaciones con bancos y entidades: créditos, tarjetas y rotativos
+          const filasBancos = repTipoCartera !== 'CxP' || repFuente === 'terceros' ? [] : cuentas.filter((c) => esPasivo(c) && !c.archivada).filter((c) => repTerceroBusqueda === 'Todos' || c.nombre.toLowerCase().includes(repTerceroBusqueda.toLowerCase())).map((c) => {
+            const ing = movimientos.filter((m) => m.cuentaId === c.id && m.tipo === 'Ingreso').reduce((a, m) => a + (Number(m.valor) || 0), 0);
+            const gas = movimientos.filter((m) => m.cuentaId === c.id && m.tipo === 'Gasto').reduce((a, m) => a + (Number(m.valor) || 0), 0);
+            const valorTotal = Math.max(0, -(Number(c.saldoInicial) || 0)) + gas;
+            const saldo = valorTotal - ing;
+            const info = cicloPendiente(c, new Date());
+            return { nombre: c.nombre, concepto: c.tipo + ((c.tarjetas && c.tarjetas.length) ? ' *' + c.tarjetas[0] : ''), valorTotal, abono: ing, saldo, vence: info ? ymdFecha(info.due) : '', estado: saldo <= 0 ? 'Sin deuda' : (info ? textoVence(info) : 'Sin fecha de pago') };
+          });
+          const totalBancos = filasBancos.reduce((a, f) => a + Math.max(0, f.saldo), 0);
+          const totalTerceros = (repTipoCartera === 'CxP' ? listaTercerosRep : []).reduce((a, i) => a + (Number(i.saldoPendiente) || 0), 0);
           const abonoDe = (i) => Math.max(0, (Number(i.valorTotal) || 0) - (Number(i.saldoPendiente) || 0));
 
           const exportarReporteCarteraCSV = () => {
             if (gratis) { pedirOro('Exportar reportes a Excel.'); return; }
             let csvContent = "\uFEFFCC / NIT,Tercero,Concepto,Valor Total,Abono,Saldo Pendiente,Fecha Inicial,Vencimiento,Estado\n";
-            listaDeudasReporte.forEach(i => {
+            listaTercerosRep.forEach(i => {
               const match = i.tercero.match(/^(.*?)\s*\(([^)]+)\)$/);
               const nombre = match ? match[1].trim() : i.tercero;
               const cc = match ? match[2].trim() : '';
               csvContent += `${cc},${nombre},${i.concepto},${i.valorTotal},${abonoDe(i)},${i.saldoPendiente},${i.fechaInicial || ''},${i.vencimiento},${i.estado}\n`;
             });
+            filasBancos.forEach(f => { csvContent += `ENTIDAD,"${f.nombre}","${f.concepto}",${f.valorTotal},${f.abono},${f.saldo},,${f.vence},${f.estado}\n`; });
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
@@ -3618,18 +3634,32 @@
               <html><head><meta charset="UTF-8"><title>Reporte de Cartera - MIA</title><style>${estiloReporte}</style></head>
               <body>
                 <h2>MIA - Reporte de ${repTipoCartera === 'CxC' ? 'Cuentas por Cobrar (CxC)' : 'Cuentas por Pagar (CxP)'}</h2>
-                <p><strong>Total Registros:</strong> ${listaDeudasReporte.length}</p><hr/>
-                <table>
+                <p><strong>Total Registros:</strong> ${listaTercerosRep.length + filasBancos.length}${filasBancos.length && !soloBancos ? ' (' + listaTercerosRep.length + ' con terceros y ' + filasBancos.length + ' con bancos y entidades)' : ''}</p><hr/>
+                ${filasBancos.length && !soloBancos ? `<h3 style="margin:14px 0 4px">Con terceros</h3>` : ''}
+                ${soloBancos ? '' : `<table>
                   <thead><tr><th>CC / NIT</th><th>Tercero</th><th>Concepto</th><th>Valor Total</th><th>Abono</th><th>Saldo Pendiente</th><th>Vencimiento</th><th>Estado</th></tr></thead>
                   <tbody>
-                    ${listaDeudasReporte.map(i => {
+                    ${listaTercerosRep.map(i => {
                       const match = i.tercero.match(/^(.*?)\s*\(([^)]+)\)$/);
                       const nombre = match ? match[1].trim() : i.tercero;
                       const cc = match ? match[2].trim() : '';
                       return `<tr><td><b>${cc}</b></td><td>${nombre}</td><td>${i.concepto}</td><td>${formatoCOP(i.valorTotal, simboloMoneda)}</td><td>${formatoCOP(abonoDe(i), simboloMoneda)}</td><td>${formatoCOP(i.saldoPendiente, simboloMoneda)}</td><td>${i.vencimiento}</td><td>${i.estado}</td></tr>`;
                     }).join('')}
                   </tbody>
+                </table>`}
+                ${filasBancos.length ? `
+                <h3 style="margin:22px 0 4px">Con bancos y entidades (créditos y tarjetas)</h3>
+                <table>
+                  <thead><tr><th>Entidad / cuenta</th><th>Tipo</th><th>Deuda + compras</th><th>Pagos y abonos</th><th>Saldo pendiente</th><th>Próximo pago</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    ${filasBancos.map(f => `<tr><td><b>${f.nombre}</b></td><td>${f.concepto}</td><td>${formatoCOP(f.valorTotal, simboloMoneda)}</td><td>${formatoCOP(f.abono, simboloMoneda)}</td><td>${formatoCOP(f.saldo, simboloMoneda)}</td><td>${f.vence || '—'}</td><td>${f.estado}</td></tr>`).join('')}
+                  </tbody>
                 </table>
+                <table style="width:auto;margin-top:16px">
+                  <tr><td>Total con terceros</td><td style="text-align:right"><b>${formatoCOP(totalTerceros, simboloMoneda)}</b></td></tr>
+                  <tr><td>Total con bancos y entidades</td><td style="text-align:right"><b>${formatoCOP(totalBancos, simboloMoneda)}</b></td></tr>
+                  <tr><td><b>TOTAL POR PAGAR</b></td><td style="text-align:right"><b>${formatoCOP(totalTerceros + totalBancos, simboloMoneda)}</b></td></tr>
+                </table>` : ''}
                 <br/><hr/>
                 <p style="font-size: 11px; color: #666;">Generado por MIA - Mi Inteligencia de Ahorro</p>
                 <a href="javascript:window.close();" class="btn-volver">Cerrar y Volver a la App</a>
@@ -4364,6 +4394,17 @@
                         <option value="CxC">Cuentas por Cobrar (CxC)</option>
                         <option value="CxP">Cuentas por Pagar (CxP)</option>
                       </select>
+                      {repTipoCartera === 'CxP' && (
+                        <div data-test="fuente-cxp" className="bg-[#0D211A] rounded-2xl p-3 border border-emerald-900/40">
+                          <p className="text-[11px] font-bold text-slate-300 mb-1.5">¿Qué quieres ver?</p>
+                          <div className="flex gap-1.5">
+                            {[['ambos', 'Ambos'], ['terceros', '👤 Solo terceros'], ['bancos', '🏦 Solo bancos']].map((q) => (
+                              <button key={q[0]} data-test={'fuente-' + q[0]} onClick={() => setRepFuente(q[0])} className={'flex-1 py-2 rounded-xl text-[11px] font-bold ' + (repFuente === q[0] ? 'bg-[#10B981] text-[#0D211A]' : 'bg-[#16382D] text-slate-300 border border-emerald-900/40')}>{q[1]}</button>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1.5">{repFuente === 'terceros' ? 'Solo lo que debes a personas o empresas (terceros).' : (filasBancos.length > 0 ? 'Bancos y entidades: ' + filasBancos.length + (filasBancos.length === 1 ? ' obligación' : ' obligaciones') + ' · saldo pendiente ' + formatoCOP(totalBancos, simboloMoneda) : 'No tienes créditos ni tarjetas registrados en Cuentas.')}</p>
+                        </div>
+                      )}
 
                       <div className="flex gap-2">
                         <div className="flex-1">
@@ -4382,7 +4423,7 @@
                       </div>
 
                       <div className="pt-2 border-t border-emerald-900/40 space-y-2">
-                        <p className="text-xs font-bold text-emerald-400">Registros encontrados: {listaDeudasReporte.length}</p>
+                        <p className="text-xs font-bold text-emerald-400">Registros encontrados: {listaTercerosRep.length + filasBancos.length}</p>
                         <div className="flex gap-2">
                           <button onClick={exportarReporteCarteraCSV} className="flex-1 bg-[#10B981] text-[#0D211A] py-2.5 rounded-2xl text-xs font-extrabold shadow">📊 Exportar Excel</button>
                           <button onClick={exportarReporteCarteraPDF} className="flex-1 bg-[#059669] text-white py-2.5 rounded-2xl text-xs font-extrabold shadow">📄 Exportar PDF</button>
