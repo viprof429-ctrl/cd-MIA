@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-01.1",
+  "version": "2026-12-01.2",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Reporte de movimientos de cuentas: botón Ver, detalle de cada movimiento y edición de fecha, cuenta, categoría, concepto y valor"
+    "Inicio: Movimientos Recientes se despliega al tocarlo y una torta de gastos o ingresos por concepto, por mes, mes anterior o año"
   ]
 }

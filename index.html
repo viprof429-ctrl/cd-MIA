@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-01.1">
+    <meta name="mia-version" content="2026-12-01.2">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -1574,6 +1574,44 @@
           return ymdFecha(d) + (h < 14 ? '-am' : '-pm');
         };
         const textoVence = (info) => info.dias > 1 ? 'Vence en ' + info.dias + ' días' : info.dias === 1 ? 'Vence mañana' : info.dias === 0 ? 'Vence hoy' : 'Venció hace ' + (-info.dias) + (info.dias === -1 ? ' día' : ' días');
+        const COLORES_TORTA = ['#D4AF37', '#10B981', '#38BDF8', '#F472B6', '#A78BFA', '#FB923C', '#F87171', '#94A3B8'];
+        const TortaConceptos = ({ titulo, items, simbolo, vacio, testId }) => {
+          const total = items.reduce((a, x) => a + x.v, 0);
+          const [sel, setSel] = React.useState(null);
+          let ang = -Math.PI / 2;
+          const R = 62, C = 70;
+          const trozos = items.map((x, i) => {
+            const frac = total > 0 ? x.v / total : 0, a0 = ang, a1 = ang + frac * 2 * Math.PI; ang = a1;
+            const p0 = [C + R * Math.cos(a0), C + R * Math.sin(a0)], p1 = [C + R * Math.cos(a1), C + R * Math.sin(a1)];
+            const d = frac >= 0.9999 ? null : 'M' + C + ',' + C + ' L' + p0[0].toFixed(2) + ',' + p0[1].toFixed(2) + ' A' + R + ',' + R + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + p1[0].toFixed(2) + ',' + p1[1].toFixed(2) + ' Z';
+            return { ...x, frac, d, color: COLORES_TORTA[i % COLORES_TORTA.length] };
+          });
+          return (
+            <div data-test={testId} className="pt-1">
+              <h4 className="text-sm font-extrabold text-slate-100">{titulo}</h4>
+              {total <= 0 ? (<p className="text-xs text-slate-400 italic py-5 text-center">{vacio}</p>) : (
+                <div>
+                  <div className="flex justify-center my-2">
+                    <svg viewBox="0 0 140 140" style={{ width: 150, height: 150 }}>
+                      {trozos.map((t0, i) => t0.d
+                        ? <path key={i} d={t0.d} fill={t0.color} stroke="#16382D" strokeWidth="1.5" opacity={sel === null || sel === i ? 1 : 0.45} onClick={() => setSel(sel === i ? null : i)} style={{ cursor: 'pointer' }} />
+                        : <circle key={i} cx={C} cy={C} r={R} fill={t0.color} onClick={() => setSel(sel === i ? null : i)} />)}
+                    </svg>
+                  </div>
+                  <p className="text-center text-[12px] font-extrabold text-[#D4AF37] mb-2">{sel !== null && trozos[sel] ? trozos[sel].n + ': ' + formatoCOP(trozos[sel].v, simbolo) + ' (' + Math.round(trozos[sel].frac * 100) + '%)' : 'Total: ' + formatoCOP(total, simbolo)}</p>
+                  {trozos.map((t0, i) => (
+                    <div key={t0.n} onClick={() => setSel(sel === i ? null : i)} className="flex items-center gap-2 py-1 cursor-pointer" style={{ opacity: sel === null || sel === i ? 1 : 0.5 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: 5, background: t0.color, flexShrink: 0, display: 'inline-block' }}></span>
+                      <span className="flex-1 min-w-0 text-[12px] text-slate-200 truncate">{t0.n}</span>
+                      <span className="text-[11px] text-slate-400">{Math.round(t0.frac * 100)}%</span>
+                      <span className="text-[12px] font-bold text-slate-100 w-24 text-right">{formatoCOP(t0.v, simbolo)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        };
         const AvisosDoc = ({ avisos, onListo, onManana }) => {
           if (!avisos.length) return null;
           return (
@@ -2845,6 +2883,9 @@
           const [movInteres, setMovInteres] = useState('');
           const [movTotalMsg, setMovTotalMsg] = useState(0);
           const [toastMov, setToastMov] = useState(null);
+          const [movRecAbierto, setMovRecAbierto] = useState(false);
+          const [tortaPeriodo, setTortaPeriodo] = useState('mes');
+          const [tortaTipo, setTortaTipo] = useState('Gasto');
           const [archivosFact, setArchivosFact] = useState(null);
           const [verFacturas, setVerFacturas] = useState(false);
           const [visorFact, setVisorFact] = useState(null);
@@ -3193,6 +3234,16 @@
               try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); new Notification('MIA · ' + textoVence(a.info), { body: a.cuenta.nombre + ': pago del ' + a.info.due.getDate() + '/' + (a.info.due.getMonth() + 1) + '. Entra a MIA y marca "Ya pagué" cuando lo hagas.', icon: 'mia-apple-touch-icon-180.png', tag: k }); } catch (e) {}
             });
           }, [avisosKey, permisoNotif]);
+          const datosTorta = (tipo) => {
+            const h = new Date(), z = (n) => String(n).padStart(2, '0'), y = h.getFullYear(), m = h.getMonth();
+            const ymdT = (d) => d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+            const rg = tortaPeriodo === 'mes' ? [ymdT(new Date(y, m, 1)), ymdT(new Date(y, m + 1, 0))] : tortaPeriodo === 'mesAnt' ? [ymdT(new Date(y, m - 1, 1)), ymdT(new Date(y, m, 0))] : [y + '-01-01', y + '-12-31'];
+            const acum = {};
+            (movimientos || []).forEach((x) => { if (x.tipo !== tipo || x.transferencia) return; const f = String(x.fecha || ''); if (f < rg[0] || f > rg[1]) return; acum[x.categoria || 'Sin categoría'] = (acum[x.categoria || 'Sin categoría'] || 0) + (Number(x.valor) || 0); });
+            let arr = Object.keys(acum).map((k) => ({ n: k, v: acum[k] })).sort((a, b) => b.v - a.v);
+            if (arr.length > 7) { const resto = arr.slice(7).reduce((a, x) => a + x.v, 0); arr = arr.slice(0, 7).concat([{ n: 'Otras', v: resto }]); }
+            return arr;
+          };
           const leerRecOk = () => { try { return JSON.parse(localStorage.getItem('mia_rec_ok') || '{}'); } catch (e) { return {}; } };
           const avisosDoc = [];
           (vehiculos || []).forEach((v) => DOCS_VEH.forEach((d) => {
@@ -3890,8 +3941,11 @@
                       <span className="text-[#D4AF37] font-bold">›</span>
                     </button>
 
-                    <h3 className="text-base font-bold text-slate-100 mt-5 mb-2.5">{t.movRecientes}</h3>
-                    {movimientos.length === 0 ? (
+                    <button data-test="toggle-movs" onClick={() => setMovRecAbierto(!movRecAbierto)} className="w-full flex justify-between items-center mt-5 mb-1 bg-[#16382D] border border-emerald-900/40 rounded-2xl px-4 py-3">
+                      <span className="text-base font-bold text-slate-100">{t.movRecientes} {movimientos.length > 0 && <span className="text-xs text-slate-400 font-semibold">({Math.min(5, movimientos.length)})</span>}</span>
+                      <span className="text-[#D4AF37] font-extrabold text-lg">{movRecAbierto ? '▴' : '▾'}</span>
+                    </button>
+                    {movRecAbierto && (movimientos.length === 0 ? (
                       <p className="text-center text-slate-400 my-6 italic text-sm">{t.sinMovs}</p>
                     ) : (
                       movimientos.slice(0, 5).map((m) => {
@@ -3912,7 +3966,21 @@
                           </div>
                         );
                       })
-                    )}
+                    ))}
+
+                    <div className="bg-[#16382D] rounded-3xl p-3 border border-emerald-900/30 mt-4">
+                      <div className="flex gap-2 mb-2">
+                        {[['Gasto', '🔻 Gastos'], ['Ingreso', '🔺 Ingresos']].map((q) => (
+                          <button key={q[0]} data-test={'torta-tipo-' + q[0]} onClick={() => setTortaTipo(q[0])} className={'flex-1 py-2 rounded-xl text-xs font-extrabold ' + (tortaTipo === q[0] ? (q[0] === 'Gasto' ? 'bg-red-500/80 text-white' : 'bg-[#10B981] text-[#0D211A]') : 'bg-[#0D211A] text-slate-400 border border-emerald-900/40')}>{q[1]}</button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5 mb-2">
+                        {[['mes', 'Este mes'], ['mesAnt', 'Mes anterior'], ['anio', 'Este año']].map((q) => (
+                          <button key={q[0]} onClick={() => setTortaPeriodo(q[0])} className={'flex-1 py-1.5 rounded-lg text-[10px] font-bold ' + (tortaPeriodo === q[0] ? 'bg-[#D4AF37] text-[#0D211A]' : 'bg-[#0D211A] text-slate-300 border border-emerald-900/40')}>{q[1]}</button>
+                        ))}
+                      </div>
+                      <TortaConceptos key={tortaTipo + tortaPeriodo} testId="torta" titulo={tortaTipo === 'Gasto' ? 'Gastos por concepto' : 'Ingresos por concepto'} items={datosTorta(tortaTipo)} simbolo={simboloMoneda} vacio={tortaTipo === 'Gasto' ? 'Aún no hay gastos en este periodo.' : 'Aún no hay ingresos en este periodo.'} />
+                    </div>
                   </div>
                 )}
 
