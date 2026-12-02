@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-11-30.9">
+    <meta name="mia-version" content="2026-12-01.1">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -1990,8 +1990,10 @@
         };
 
         // ===== Reporte: movimientos de una cuenta o banco en un rango de fechas =====
-        const MovimientosCuentaVista = ({ movimientos, cuentas, simbolo, onVolver, bloquearExport }) => {
+        const MovimientosCuentaVista = ({ movimientos, cuentas, simbolo, onVolver, bloquearExport, onEditar, onEliminar }) => {
           const hoyD = new Date();
+          const [verTabla, setVerTabla] = React.useState(false);
+          const [detalle, setDetalle] = React.useState(null);
           const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
           const [cuentaId, setCuentaId] = React.useState((cuentas && cuentas[0] && cuentas[0].id) || 'todas');
           const [periodo, setPeriodo] = React.useState('mes');
@@ -2083,8 +2085,9 @@
                 ))}
               </div>
               {visibles.length === 0 && <p className="text-center text-xs text-slate-400 my-6">No hay movimientos en este periodo.</p>}
+              {visibles.length > 0 && <p className="text-[10px] text-slate-500 mb-1.5">Toca un movimiento para verlo, editarlo o borrarlo.</p>}
               {visibles.map((r) => (
-                <div key={r.x.id} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2">
+                <div key={r.x.id} data-test="fila-mov" onClick={() => setDetalle(r.x)} className="bg-[#16382D] rounded-2xl p-3 mb-2 border border-emerald-900/30 flex items-center gap-2 cursor-pointer active:bg-[#1B4332]">
                   <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-bold text-slate-100 truncate">{r.x.concepto || r.x.categoria}</div>
                     <div className="text-[11px] text-slate-400">{r.x.fecha}{todas ? ' · ' + nombreCta(r.x.cuentaId) : ''} · {r.x.categoria}</div>
@@ -2096,10 +2099,66 @@
                 </div>
               ))}
               <div className="flex gap-2 mt-4">
+                <button data-test="btn-ver" onClick={() => setVerTabla(true)} className="flex-1 bg-[#D4AF37] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">👁️ Ver</button>
                 <button onClick={bloquearExport || pdfDescarga} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2.5 rounded-2xl text-xs">Exportar PDF</button>
                 <button onClick={bloquearExport || csvDescarga} className="flex-1 bg-[#112A20] text-emerald-300 font-bold py-2.5 rounded-2xl text-xs border border-emerald-900/40">Excel (CSV)</button>
               </div>
               <p className="text-[10px] text-slate-500 mt-3">Informe personal con lo que registras en MIA; no reemplaza el extracto oficial de tu banco.</p>
+              {verTabla && (
+                <div data-test="vista-reporte" className="fixed inset-0 z-[45] bg-[#0D211A] overflow-y-auto p-4 pb-24">
+                  <button onClick={() => setVerTabla(false)} className="text-xs text-emerald-400 font-bold mb-2">‹ Cerrar vista</button>
+                  <h3 className="text-base font-extrabold text-slate-100">🏦 Movimientos de cuenta</h3>
+                  <p className="text-[12px] text-[#D4AF37] font-bold">{todas ? 'Todas las cuentas' : (cta ? cta.nombre : '')}</p>
+                  <p className="text-[11px] text-slate-400 mb-3">Del {rango[0]} al {rango[1]}</p>
+                  <div className="bg-[#16382D] rounded-2xl p-3 border border-emerald-900/30 mb-3 text-[12px]">
+                    <div className="flex justify-between py-0.5"><span className="text-slate-300">{pas ? 'Deuda al inicio' : 'Saldo al inicio'}</span><b className="text-slate-100">{f(sv(saldoIni))}</b></div>
+                    <div className="flex justify-between py-0.5"><span className="text-slate-300">+ {etqEntrada}</span><b className="text-emerald-300">{f(entradas)}</b></div>
+                    <div className="flex justify-between py-0.5"><span className="text-slate-300">− {etqSalida}</span><b className="text-red-300">{f(salidas)}</b></div>
+                    <div className="flex justify-between py-0.5 border-t border-emerald-800/60 mt-1 pt-1.5"><span className="font-extrabold text-slate-100">{pas ? 'Deuda al final' : 'Saldo al final'}</span><b className="text-[#D4AF37]">{f(sv(saldoFin))}</b></div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mb-1.5">Toca un movimiento para ver el detalle y editarlo si hubo un error.</p>
+                  <div className="rounded-2xl overflow-hidden border border-emerald-900/40">
+                    <div className="grid bg-[#205B43] text-white text-[10px] font-bold px-2 py-1.5" style={{ gridTemplateColumns: todas ? '56px 1fr 70px 70px' : '56px 1fr 70px 70px 76px' }}>
+                      <span>Fecha</span><span>Concepto</span><span className="text-right">{pas ? 'Pagos' : 'Entra'}</span><span className="text-right">{pas ? 'Compras' : 'Sale'}</span>{!todas && <span className="text-right">{etqSaldo}</span>}
+                    </div>
+                    {filas.length === 0 && <p className="text-center text-xs text-slate-400 py-6">No hay movimientos en este periodo.</p>}
+                    {filas.map((r) => (
+                      <div key={r.x.id} data-test="fila-tabla" onClick={() => setDetalle(r.x)} className="grid px-2 py-2 text-[10px] border-t border-emerald-900/30 bg-[#16382D] active:bg-[#1B4332] cursor-pointer items-center" style={{ gridTemplateColumns: todas ? '56px 1fr 70px 70px' : '56px 1fr 70px 70px 76px' }}>
+                        <span className="text-slate-400">{String(r.x.fecha || '').slice(5).split('-').reverse().join('/')}</span>
+                        <span className="text-slate-100 font-semibold truncate pr-1">{r.x.concepto || r.x.categoria}</span>
+                        <span className="text-right text-emerald-300 font-bold">{r.x.tipo === 'Ingreso' ? f(val(r.x)) : ''}</span>
+                        <span className="text-right text-red-300 font-bold">{r.x.tipo === 'Gasto' ? f(val(r.x)) : ''}</span>
+                        {!todas && <span className="text-right text-slate-300">{f(sv(r.saldo))}</span>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {detalle && (
+                <div data-test="detalle-mov" className="fixed inset-0 z-[48] bg-black/70 flex items-end justify-center" onClick={() => setDetalle(null)}>
+                  <div className="w-full max-w-md bg-[#16382D] rounded-t-3xl p-5 border-t border-emerald-700/40" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex justify-between items-start mb-2">
+                      <h4 className="text-base font-extrabold text-[#D4AF37]">Detalle del movimiento</h4>
+                      <button onClick={() => setDetalle(null)} className="text-slate-300 text-lg px-1" aria-label="Cerrar">✕</button>
+                    </div>
+                    <p className="text-sm font-bold text-slate-100 mb-1">{detalle.concepto || detalle.categoria}</p>
+                    <p className={'text-2xl font-extrabold mb-2 ' + (detalle.tipo === 'Ingreso' ? 'text-emerald-300' : 'text-red-300')}>{detalle.tipo === 'Ingreso' ? '+' : '-'}{f(val(detalle))}</p>
+                    <div className="text-[12px] text-slate-300 space-y-0.5 mb-3">
+                      <p>📅 {detalle.fecha}</p>
+                      <p>🏦 {nombreCta(detalle.cuentaId)}</p>
+                      <p>🏷️ {detalle.categoria} · {detalle.tipo}</p>
+                      {detalle.factura && <p>🧾 Tiene factura adjunta</p>}
+                    </div>
+                    {detalle.grupo ? (
+                      <p className="text-[11px] text-amber-300 bg-amber-950/30 border border-amber-500/30 rounded-xl p-2 mb-3">Este movimiento es parte de un pago de tarjeta o crédito (capital e intereses van juntos). Para corregirlo, bórralo y regístralo de nuevo: se borra el pago completo.</p>
+                    ) : null}
+                    <div className="flex gap-2">
+                      {!detalle.grupo && <button data-test="btn-editar" onClick={() => { const m = detalle; setDetalle(null); if (onEditar) onEditar(m); }} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl text-sm">✏️ Editar</button>}
+                      <button data-test="btn-borrar" onClick={() => { const m = detalle; setDetalle(null); if (onEliminar) onEliminar(m.id); }} className="flex-1 bg-red-950/50 text-red-300 border border-red-500/40 font-bold py-3 rounded-2xl text-sm">🗑️ Borrar</button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           );
         };
@@ -4215,7 +4274,7 @@
                   <BienesVista bienes={bienes} setBienes={gratis ? soloVer('Registrar o cambiar bienes.') : setBienes} cuentas={cuentas} setMovimientos={gratis ? soloVer('Registrar o cambiar bienes.') : setMovimientos} simbolo={simboloMoneda} onVolver={() => setVerBienes(false)} />
                 )}
                 {tab === 'reportes' && verMovCuenta && (
-                  <MovimientosCuentaVista bloquearExport={gratis ? () => pedirOro('Descargar el reporte de movimientos en PDF o Excel.') : null} movimientos={movimientos} cuentas={cuentas} simbolo={simboloMoneda} onVolver={() => setVerMovCuenta(false)} />
+                  <MovimientosCuentaVista bloquearExport={gratis ? () => pedirOro('Descargar el reporte de movimientos en PDF o Excel.') : null} movimientos={movimientos} cuentas={cuentas} simbolo={simboloMoneda} onEditar={abrirModalEditarMovimiento} onEliminar={eliminarMovimiento} onVolver={() => setVerMovCuenta(false)} />
                 )}
                 {tab === 'reportes' && !verEstados && !verMovCuenta && (
                   <div>
@@ -4323,8 +4382,34 @@
 
               {modalEditarMovimiento && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center p-5 z-50">
-                  <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5">
+                  <div className="bg-[#16382D] text-slate-100 rounded-3xl p-5 w-full max-w-sm shadow-2xl border border-emerald-900/40 space-y-3.5 overflow-y-auto" style={{ maxHeight: '92%' }}>
                     <h3 className="text-lg font-extrabold text-[#D4AF37] text-center">Editar Movimiento</h3>
+                    {(() => {
+                      const CAT_TERC = ['Préstamos a Clientes', 'Pago a Terceros', 'Abono de Terceros', 'Préstamo de Terceros'];
+                      const bloqTipo = !!(movimientoAEditar && (CAT_TERC.includes(movimientoAEditar.categoria) || movimientoAEditar.grupo));
+                      const catsEd = (editTipo === 'Gasto' ? categoriasGasto : categoriasIngreso);
+                      const catsMostrar = catsEd.includes(editCategoria) ? catsEd : [editCategoria, ...catsEd];
+                      const camp = 'w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none';
+                      return (
+                        <div className="space-y-2.5">
+                          <div className="flex gap-2">
+                            {['Gasto', 'Ingreso'].map((t0) => (
+                              <button key={t0} disabled={bloqTipo} onClick={() => { setEditTipo(t0); setEditCategoria((t0 === 'Gasto' ? categoriasGasto : categoriasIngreso)[0]); }} className={'flex-1 py-2 rounded-xl text-xs font-bold ' + (editTipo === t0 ? (t0 === 'Gasto' ? 'bg-red-500/80 text-white' : 'bg-[#10B981] text-[#0D211A]') : 'bg-[#0D211A] text-slate-400 border border-emerald-900/40') + (bloqTipo ? ' opacity-60' : '')}>{t0}</button>
+                            ))}
+                          </div>
+                          <div><label className="text-[11px] font-semibold text-emerald-300 block mb-1">📅 Fecha</label><input data-test="edit-fecha" type="date" value={editFecha} onChange={(e) => setEditFecha(e.target.value)} style={{ minWidth: 0, boxSizing: 'border-box', display: 'block', width: '100%' }} className={camp} /></div>
+                          <div><label className="text-[11px] font-semibold text-emerald-300 block mb-1">🏦 Cuenta</label>
+                            <select data-test="edit-cuenta" value={editCuentaId} onChange={(e) => setEditCuentaId(e.target.value)} className={camp}>
+                              {cuentas.filter((c) => !c.archivada || String(c.id) === String(editCuentaId)).map((c) => (<option key={c.id} value={c.id}>{c.icono} {c.nombre}</option>))}
+                            </select></div>
+                          <div><label className="text-[11px] font-semibold text-emerald-300 block mb-1">🏷️ Categoría</label>
+                            <select data-test="edit-categoria" disabled={bloqTipo} value={editCategoria} onChange={(e) => setEditCategoria(e.target.value)} className={camp + (bloqTipo ? ' opacity-60' : '')}>
+                              {catsMostrar.map((c) => (<option key={c} value={c}>{c}</option>))}
+                            </select></div>
+                          {bloqTipo && <p className="text-[10px] text-slate-400">Este movimiento viene de terceros o de un pago de tarjeta/crédito: el tipo y la categoría no se cambian aquí.</p>}
+                        </div>
+                      );
+                    })()}
                     <input type="text" value={editConcepto} onChange={(e) => setEditConcepto(e.target.value)} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none" />
                     <input type="text" value={editValorDisplay} onChange={(e) => setEditValorDisplay(formatearInputEnVivo(e.target.value))} className="w-full bg-[#0D211A] text-white rounded-2xl p-3 border border-emerald-900/40 text-sm font-bold outline-none" />
                     {<AdjuntarFactura token={tokenFact} uid={uidFact} plan={planFact} factura={editFactura} setFactura={setEditFactura} archivos={archivosFact || []} diferir={true} onSubida={() => {}} />}

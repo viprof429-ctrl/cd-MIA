@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-30.9",
+  "version": "2026-12-01.1",
   "titulo": "MIA se actualizó para mejorar",
   "notas": [
-    "Documentos del vehículo: recordatorio con día y hora, fecha en que lo sacaste (vence a los 364 días) y foto o archivo de cada documento"
+    "Reporte de movimientos de cuentas: botón Ver, detalle de cada movimiento y edición de fecha, cuenta, categoría, concepto y valor"
   ]
 }
