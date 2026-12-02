@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-02.3">
+    <meta name="mia-version" content="2026-12-02.4">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -448,7 +448,7 @@
           },
           async cargarDatosNube(token, userId) {
             try {
-              const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?user_id=eq.${userId}&select=data`, {
+              const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?user_id=eq.${userId}&select=data,updated_at`, {
                 method: 'GET',
                 headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` }
               });
@@ -457,6 +457,7 @@
               const rows = await res.json();
               if (rows && rows.length > 0) {
                 let rawData = rows[0].data;
+                const versionNube = rows[0].updated_at || null;
                 let cuentasExtraidas = rawData?.cuentas && rawData.cuentas.length > 0 ? rawData.cuentas : CUENTAS_BASE;
 
                 cuentasExtraidas = cuentasExtraidas.map(c => {
@@ -471,6 +472,7 @@
                 });
 
                 return {
+                  version: versionNube,
                   cuentas: cuentasExtraidas,
                   movimientos: rawData?.movimientos || rawData?.movimiento || [],
                   cuentasPorCobrar: rawData?.cuentasPorCobrar || rawData?.cuentas_por_cobrar || [],
@@ -494,20 +496,24 @@
               return 'error';
             }
           },
-          async guardarDatosNube(token, userId, jsonData) {
+          async guardarDatosNube(token, userId, jsonData, version) {
+            // Candado: solo guarda si la nube sigue igual a como la cargó esta pantalla; si otra pantalla guardó antes, avisa (conflicto) en vez de pisar.
             try {
-              await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?on_conflict=user_id`, {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'apikey': SUPABASE_ANON_KEY,
-                  'Authorization': `Bearer ${token}`,
-                  'Prefer': 'resolution=merge-duplicates,return=minimal'
-                },
-                body: JSON.stringify({ user_id: userId, data: jsonData, updated_at: new Date().toISOString() })
-              });
+              const cab = { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` };
+              const cuerpo = JSON.stringify({ user_id: userId, data: jsonData, updated_at: new Date().toISOString() });
+              let res;
+              if (version) {
+                res = await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?user_id=eq.${userId}&updated_at=eq.${encodeURIComponent(version)}`, { method: 'PATCH', headers: { ...cab, 'Prefer': 'return=representation' }, body: JSON.stringify({ data: jsonData, updated_at: new Date().toISOString() }) });
+              } else {
+                res = await fetch(`${SUPABASE_URL}/rest/v1/mia_datos_usuario?on_conflict=user_id`, { method: 'POST', headers: { ...cab, 'Prefer': 'resolution=merge-duplicates,return=representation' }, body: cuerpo });
+              }
+              if (!res.ok) return { error: true };
+              const filas = await res.json().catch(() => []);
+              if (!filas || !filas.length) return version ? { conflict: true } : { error: true };
+              return { ok: true, version: filas[0].updated_at };
             } catch (err) {
               console.error("Error guardando en la nube:", err);
+              return { error: true };
             }
           },
           async cargarLogoGlobal() {
@@ -2577,6 +2583,10 @@
           const datosCargadosRef = useRef(false);
           // Modo solo lectura: con la prueba vencida el cliente ve sus datos pero no puede modificarlos
           const lecturaRef = useRef(false);
+          const versionNubeRef = useRef(null);
+          const cadenaGuardadoRef = useRef(Promise.resolve());
+          const ultimoPayloadRef = useRef(null);
+          const desdeRef = useRef(Date.now());
           const avisoLecturaRef = useRef(0);
           const protegerLectura = (raw) => (v) => {
             if (lecturaRef.current && datosCargadosRef.current) {
@@ -2730,6 +2740,8 @@
                 }
                 if (cloudData === 'error') { setErrorCarga(true); return; }
                 setErrorCarga(false);
+                versionNubeRef.current = (cloudData && cloudData.version) || null;
+                desdeRef.current = Date.now();
                 if (cloudData && cloudData.cuentas) {
                   setCuentas(cloudData.cuentas);
                   setMovimientos(cloudData.movimientos || []);
@@ -2757,14 +2769,54 @@
             }
           }, [sesion]);
 
+          const aplicarNubeMezclada = (nube, local) => {
+            // Adopta lo de la nube y conserva solo lo creado aquí después de cargar (por id) que la nube aún no tiene.
+            const nuevos = (cl, ll) => (ll || []).filter((x) => x && !(cl || []).some((y) => String(y.id) === String(x.id)) && Number(x.id) >= desdeRef.current);
+            setCuentas((nube.cuentas || []).concat(nuevos(nube.cuentas, local.cuentas)));
+            setMovimientos(nuevos(nube.movimientos, local.movimientos).concat(nube.movimientos || []));
+            setCuentasPorCobrar((nube.cuentasPorCobrar || []).concat(nuevos(nube.cuentasPorCobrar, local.cuentasPorCobrar)));
+            setCuentasPorPagar((nube.cuentasPorPagar || []).concat(nuevos(nube.cuentasPorPagar, local.cuentasPorPagar)));
+            setTerceros((nube.terceros || []).concat(nuevos(nube.terceros, local.terceros)));
+            setVehiculos(nube.vehiculos || []);
+            setBienes(nube.bienes || []);
+            setPapelera(nube.papelera || []);
+            setCajaFuerte(nube.cajaFuerte || null);
+            setCatsPropias(nube.catsPropias || { Gasto: [], Ingreso: [] });
+            if (nube.nombre) setNombreUsuario(nube.nombre);
+            versionNubeRef.current = nube.version || null;
+          };
+
+          const sincronizarConNube = async (avisar) => {
+            const ses = sesionRef.current || sesion;
+            if (!ses || !ses.access_token || !datosCargadosRef.current || lecturaRef.current) return;
+            const nube = await supabaseApi.cargarDatosNube(ses.access_token, ses.user_id);
+            if (!nube || typeof nube !== 'object' || !nube.cuentas) return;
+            if (nube.version && nube.version === versionNubeRef.current) return;
+            aplicarNubeMezclada(nube, ultimoPayloadRef.current || {});
+            if (avisar) notificar('Datos al día', 'Se guardaron cambios desde otro dispositivo o pantalla. MIA los cargó para no perder nada.');
+          };
+
           useEffect(() => {
             if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
-              supabaseApi.guardarDatosNube(sesion.access_token, sesion.user_id, {
+              const payload = {
                 correo: sesion.user?.email || emailInput,
                 cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+              };
+              ultimoPayloadRef.current = payload;
+              const tk = sesion.access_token, uid = sesion.user_id;
+              cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(async () => {
+                const r = await supabaseApi.guardarDatosNube(tk, uid, payload, versionNubeRef.current);
+                if (r && r.ok) versionNubeRef.current = r.version;
+                else if (r && r.conflict) await sincronizarConNube(true);
               });
             }
           }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+
+          useEffect(() => {
+            const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(true)); } };
+            document.addEventListener('visibilitychange', alVolver);
+            return () => document.removeEventListener('visibilitychange', alVolver);
+          }, [sesion]);
 
           const manejarLogin = async () => {
             if (!emailInput || !passInput) {
