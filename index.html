@@ -2609,6 +2609,14 @@
           );
         }
 
+        // ===== Copia local de tus datos: MIA funciona sin internet y envía los cambios al volver la conexión =====
+        const claveCache = (uid) => 'mia_cache_' + uid;
+        const leerCache = (uid) => { try { const r = localStorage.getItem(claveCache(uid)); return r ? JSON.parse(r) : null; } catch (e) { return null; } };
+        const guardarCache = (uid, obj) => {
+          try { localStorage.setItem(claveCache(uid), JSON.stringify(obj)); }
+          catch (e) { try { localStorage.setItem(claveCache(uid), JSON.stringify({ ...obj, data: { ...obj.data, foto: '' } })); } catch (e2) {} }
+        };
+
         function App() {
           const [sesion, setSesion] = useState(() => {
             const saved = localStorage.getItem('mia_sesion');
@@ -2659,6 +2667,10 @@
           const cadenaGuardadoRef = useRef(Promise.resolve());
           const ultimoPayloadRef = useRef(null);
           const desdeRef = useRef(Date.now());
+          const pendRef = useRef(false);
+          const fallaRef = useRef(false);
+          const tPayloadRef = useRef(Date.now());
+          const [estadoRed, setEstadoRed] = useState(typeof navigator !== 'undefined' && navigator.onLine === false ? 'sin' : 'ok');
           const avisoLecturaRef = useRef(0);
           const protegerLectura = (raw) => (v) => {
             if (lecturaRef.current && datosCargadosRef.current) {
@@ -2781,7 +2793,8 @@
               const actual = sesionRef.current;
               if (!actual) return;
               const r = await supabaseApi.estadoAcceso(actual.access_token);
-              if (r) setAcceso(r);
+              if (r) { setAcceso(r); try { localStorage.setItem('mia_acceso_' + actual.user_id, JSON.stringify(r)); } catch (e) {} }
+              else { try { const g = localStorage.getItem('mia_acceso_' + actual.user_id); if (g) setAcceso((p) => p || JSON.parse(g)); } catch (e) {} }
             };
             consultar();
             const iv = setInterval(consultar, 30 * 60 * 1000);
@@ -2791,6 +2804,24 @@
           useEffect(() => {
             supabaseApi.cargarLogoGlobal().then(logo => { if (logo) setLogoGlobal(logo); });
           }, []);
+
+          const aplicarDatosLocales = (d) => {
+            setCuentas(d.cuentas && d.cuentas.length ? d.cuentas : CUENTAS_BASE);
+            setMovimientos(d.movimientos || []);
+            setCuentasPorCobrar(d.cuentasPorCobrar || []);
+            setCuentasPorPagar(d.cuentasPorPagar || []);
+            setTerceros(d.terceros || []);
+            setVehiculos(d.vehiculos || []);
+            setBienes(d.bienes || []);
+            setPapelera(d.papelera || []);
+            setCajaFuerte(d.cajaFuerte || null);
+            setCatsPropias(d.catsPropias || { Gasto: [], Ingreso: [] });
+            setNombreUsuario(d.nombre || '');
+            setNombreOmitido(!!d.nombreOmitido);
+            setFotoUsuario(d.foto || '');
+            if (d.moneda) setMonedaSeleccionada(d.moneda);
+            if (d.idioma) setIdiomaSeleccionado(d.idioma);
+          };
 
           useEffect(() => {
             if (sesion && sesion.access_token && !datosCargadosRef.current) {
@@ -2810,8 +2841,34 @@
                   cerrarSesion();
                   return;
                 }
-                if (cloudData === 'error') { setErrorCarga(true); return; }
+                if (cloudData === 'error') {
+                  // Sin conexión: abrir con la copia guardada en este teléfono
+                  const c = leerCache(sesion.user_id);
+                  if (c && c.data && c.data.cuentas) {
+                    aplicarDatosLocales(c.data);
+                    versionNubeRef.current = c.v || null;
+                    desdeRef.current = c.t || Date.now();
+                    pendRef.current = !!c.pend; fallaRef.current = !!c.pend;
+                    setEstadoRed(navigator.onLine === false ? 'sin' : 'pend');
+                    setErrorCarga(false);
+                    datosCargadosRef.current = true;
+                    setDatosCargados(true);
+                    return;
+                  }
+                  setErrorCarga(true); return;
+                }
                 setErrorCarga(false);
+                {
+                  // Si quedaron cambios hechos sin conexión que no alcanzaron a enviarse, se conservan
+                  const cch = leerCache(sesion.user_id);
+                  if (cch && cch.pend && cch.data && cch.data.cuentas && cloudData && cloudData.cuentas) {
+                    if (cloudData.version && cloudData.version === cch.v) { aplicarDatosLocales(cch.data); versionNubeRef.current = cloudData.version; desdeRef.current = cch.t || Date.now(); }
+                    else { desdeRef.current = cch.t || Date.now(); aplicarNubeMezclada(cloudData, cch.data); }
+                    pendRef.current = true; setEstadoRed('pend');
+                    datosCargadosRef.current = true; setDatosCargados(true);
+                    return;
+                  }
+                }
                 versionNubeRef.current = (cloudData && cloudData.version) || null;
                 desdeRef.current = Date.now();
                 if (cloudData && cloudData.cuentas) {
@@ -2870,6 +2927,32 @@
             if (avisar) notificar('Datos al día', 'Se guardaron cambios desde otro dispositivo o pantalla. MIA los cargó para no perder nada.');
           };
 
+          const intentarGuardar = async (payload, t0) => {
+            const ses = sesionRef.current;
+            if (!ses || !ses.access_token) return;
+            const r = await supabaseApi.guardarDatosNube(ses.access_token, ses.user_id, payload, versionNubeRef.current);
+            if (r && r.ok) {
+              versionNubeRef.current = r.version;
+              desdeRef.current = t0;
+              const ult = ultimoPayloadRef.current;
+              const hayMas = !!(ult && ult !== payload);
+              const huboFalla = fallaRef.current;
+              pendRef.current = hayMas;
+              guardarCache(ses.user_id, { v: r.version, t: t0, pend: hayMas, data: ult || payload });
+              if (!hayMas) { setEstadoRed('ok'); if (huboFalla) { fallaRef.current = false; notificar('Sincronizado', 'Tus cambios hechos sin conexión ya están guardados en la nube.'); } }
+            } else if (r && r.conflict) {
+              await sincronizarConNube(true);
+            } else {
+              pendRef.current = true; fallaRef.current = true;
+              setEstadoRed(navigator.onLine === false ? 'sin' : 'pend');
+            }
+          };
+
+          const reintentarPendiente = async () => {
+            if (!pendRef.current || !ultimoPayloadRef.current) return;
+            await intentarGuardar(ultimoPayloadRef.current, tPayloadRef.current);
+          };
+
           useEffect(() => {
             if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
               const payload = {
@@ -2877,20 +2960,24 @@
                 cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               };
               ultimoPayloadRef.current = payload;
-              const tk = sesion.access_token, uid = sesion.user_id;
-              cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(async () => {
-                const r = await supabaseApi.guardarDatosNube(tk, uid, payload, versionNubeRef.current);
-                if (r && r.ok) versionNubeRef.current = r.version;
-                else if (r && r.conflict) await sincronizarConNube(true);
-              });
+              const t0 = Date.now();
+              tPayloadRef.current = t0;
+              pendRef.current = true;
+              guardarCache(sesion.user_id, { v: versionNubeRef.current, t: desdeRef.current, pend: true, data: payload });
+              cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => intentarGuardar(payload, t0));
             }
           }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           useEffect(() => {
-            const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(true)); } };
+            const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(!pendRef.current)).then(() => reintentarPendiente()); } };
             document.addEventListener('visibilitychange', alVolver);
-            const reloj = setInterval(() => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(true)); } }, 30000);
-            return () => { document.removeEventListener('visibilitychange', alVolver); clearInterval(reloj); };
+            const ciclo = () => { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(!pendRef.current)).then(() => reintentarPendiente()); };
+            const reloj = setInterval(() => { if (document.visibilityState === 'visible') ciclo(); }, 30000);
+            const alConectar = () => { ciclo(); };
+            const alDesconectar = () => setEstadoRed('sin');
+            window.addEventListener('online', alConectar);
+            window.addEventListener('offline', alDesconectar);
+            return () => { document.removeEventListener('visibilitychange', alVolver); clearInterval(reloj); window.removeEventListener('online', alConectar); window.removeEventListener('offline', alDesconectar); };
           }, [sesion]);
 
           const manejarLogin = async () => {
@@ -2962,6 +3049,7 @@
           };
 
           const cerrarSesion = () => {
+            try { const u = (sesionRef.current || sesion || {}).user_id; if (u) { const c = leerCache(u); if (!c || !c.pend) localStorage.removeItem(claveCache(u)); } } catch (e) {}
             localStorage.removeItem('mia_sesion');
             datosCargadosRef.current = false;
             setSesion(null);
@@ -4675,6 +4763,12 @@
                 </div>
               )}
 
+              {sesion && datosCargados && estadoRed !== 'ok' && (
+                <div data-test="aviso-red" className="fixed top-2 left-1/2 -translate-x-1/2 z-[65] max-w-[92%] bg-[#16382D] border border-[#D4AF37]/50 text-[#F3E3A0] text-[11px] font-bold rounded-full px-3 py-1.5 shadow-lg text-center">
+                  {estadoRed === 'sin' ? '📴 Sin conexión · MIA sigue funcionando y enviará tus cambios al volver el internet' : '🔄 Enviando tus cambios a la nube…'}
+                </div>
+              )}
+
               {sesion && !datosCargados && (
                 <div data-test="cargando-datos" className="absolute inset-0 bg-[#0D211A] z-[70] flex flex-col items-center justify-center p-8 text-center">
                   {errorCarga ? (
@@ -4860,6 +4954,7 @@
 
         ReactDOM.createRoot(document.getElementById('root')).render(<App />);
     </script>
+    <script>if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }</script>
     <script src="mia-juegos.js"></script>
     <script src="mia-ayuda.js" defer></script>
     <script src="mia-actualizar.js" defer></script>
