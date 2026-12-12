@@ -2687,6 +2687,82 @@
           { clave: 'sin_acceso', nombre: 'Sin acceso', color: '#94A3B8', icono: '🚫' }
         ];
 
+        // ===== Opiniones: el usuario califica y envía sugerencias; llegan al panel de admin y al correo =====
+        const TIPOS_OPINION = [['sugerencia', '💡 Sugerencia'], ['problema', '🛠 Algo no funciona'], ['felicitacion', '🎉 Me gusta']];
+        const OpinionModal = ({ token, plan, onCerrar, notificar }) => {
+          const [est, setEst] = useState(0);
+          const [tipo, setTipo] = useState('sugerencia');
+          const [texto, setTexto] = useState('');
+          const [contacto, setContacto] = useState(true);
+          const [envio, setEnvio] = useState(false);
+          const [listo, setListo] = useState(false);
+          const ver = (document.querySelector('meta[name="mia-version"]') || {}).content || '';
+          const enviar = async () => {
+            if (!est) { notificar('Falta la calificación', 'Toca las estrellas para calificar MIA.'); return; }
+            if (navigator.onLine === false) { notificar('Sin conexión', 'Necesitas internet para enviar tu opinión. Inténtalo cuando tengas señal.'); return; }
+            setEnvio(true);
+            const r = await supabaseApi.rpc('enviar_opinion', token, { p_estrellas: est, p_tipo: tipo, p_mensaje: texto.trim(), p_contacto: contacto, p_plan: plan || '', p_version: ver, p_dispositivo: (navigator.userAgent || '').slice(0, 150) });
+            setEnvio(false);
+            if (r.error) { notificar('No se pudo enviar', r.error); return; }
+            try { fetch(`${SUPABASE_URL}/functions/v1/notificar-opinion`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: r.data }) }).catch(() => {}); } catch (e) {}
+            setListo(true);
+          };
+          const sub = est >= 4 ? '¿Qué es lo que más te gusta de MIA?' : est > 0 && est <= 2 ? '¿Qué te falló o qué podríamos mejorar?' : 'Cuéntanos qué piensas o qué te gustaría que tuviera MIA';
+          return (
+            <div data-test="opinion-modal" className="fixed inset-0 z-[80] bg-black/70 flex items-end sm:items-center justify-center p-3">
+              <div className="w-full max-w-md bg-[#16382D] rounded-3xl p-5 border border-[#D4AF37]/40 shadow-2xl max-h-[92vh] overflow-y-auto">
+                {listo ? (
+                  <div className="text-center py-4">
+                    <p className="text-4xl mb-2">💛</p>
+                    <p data-test="opinion-gracias" className="text-lg font-extrabold text-slate-100">¡Gracias por tu opinión!</p>
+                    <p className="text-sm text-slate-300 mt-1 mb-4">Nos ayuda a mejorar MIA para ti y para todos.</p>
+                    <button onClick={onCerrar} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl">Cerrar</button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex justify-between items-center mb-2"><h3 className="text-lg font-extrabold text-slate-100">💬 Tu opinión</h3><button onClick={onCerrar} className="text-xs text-emerald-400 font-bold">Cerrar</button></div>
+                    <p className="text-xs text-emerald-300 font-bold mb-1">¿Cómo calificas MIA?</p>
+                    <div className="flex justify-center gap-2 mb-3">{[1, 2, 3, 4, 5].map((n) => (<button key={n} data-test={'estrella-' + n} onClick={() => setEst(n)} className={'text-4xl transition active:scale-90 ' + (n <= est ? 'text-[#D4AF37]' : 'text-slate-600')}>★</button>))}</div>
+                    <div className="flex gap-1.5 mb-3">{TIPOS_OPINION.map((t) => (<button key={t[0]} data-test={'tipo-' + t[0]} onClick={() => setTipo(t[0])} className={'flex-1 text-[11px] font-bold rounded-xl py-2 border ' + (tipo === t[0] ? 'bg-[#10B981] text-[#0D211A] border-[#10B981]' : 'bg-[#0D211A] text-slate-300 border-emerald-900/40')}>{t[1]}</button>))}</div>
+                    <p className="text-xs text-emerald-300 font-bold mb-1">{sub}</p>
+                    <textarea data-test="opinion-texto" rows={4} maxLength={2000} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Escribe aquí (opcional)" className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none mb-2" />
+                    <label className="flex items-center gap-2 text-xs text-slate-200 mb-4"><input data-test="opinion-contacto" type="checkbox" checked={contacto} onChange={(e) => setContacto(e.target.checked)} /> Pueden escribirme a mi correo para responderme</label>
+                    <button data-test="opinion-enviar" disabled={envio} onClick={enviar} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3.5 rounded-2xl disabled:opacity-60">{envio ? 'Enviando…' : 'Enviar opinión'}</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        };
+        const AdminOpiniones = ({ token }) => {
+          const [lista, setLista] = useState(null);
+          const [error, setError] = useState('');
+          const [filtro, setFiltro] = useState('todas');
+          const cargar = async () => { const r = await supabaseApi.rpc('admin_listar_opiniones', token, {}); if (r.error) { setError(r.error); return; } setError(''); setLista(r.data || []); };
+          useEffect(() => { cargar(); }, [token]);
+          const marcar = async (o) => { await supabaseApi.rpc('admin_marcar_opinion', token, { p_id: o.id, p_leida: !o.leida }); cargar(); };
+          if (error) return <div className="bg-red-950/40 border border-red-800/50 rounded-2xl p-3 text-xs text-red-200">No se pudieron cargar las opiniones ({error}).</div>;
+          if (!lista) return <p className="text-xs text-slate-400">Cargando opiniones…</p>;
+          const prom = lista.length ? (lista.reduce((a, o) => a + o.estrellas, 0) / lista.length).toFixed(1) : '—';
+          const ver = lista.filter((o) => filtro === 'todas' ? true : filtro === 'nuevas' ? !o.leida : o.tipo === filtro);
+          return (
+            <div data-test="admin-opiniones" className="space-y-2">
+              <h4 className="text-sm font-extrabold text-[#D4AF37]">💬 Opiniones de usuarios</h4>
+              <p className="text-xs text-slate-300">{lista.length} opiniones · promedio <b className="text-[#D4AF37]">{prom} ★</b> · sin leer: {lista.filter((o) => !o.leida).length}</p>
+              <div className="flex gap-1 flex-wrap">{[['todas', 'Todas'], ['nuevas', 'Sin leer'], ['sugerencia', 'Sugerencias'], ['problema', 'Problemas'], ['felicitacion', 'Felicitaciones']].map((f) => (<button key={f[0]} onClick={() => setFiltro(f[0])} className={'text-[11px] font-bold rounded-full px-2.5 py-1 border ' + (filtro === f[0] ? 'bg-[#D4AF37] text-[#0D211A] border-[#D4AF37]' : 'bg-[#0D211A] text-slate-300 border-emerald-900/40')}>{f[1]}</button>))}</div>
+              {ver.length === 0 && <p className="text-xs text-slate-400 py-2">No hay opiniones en esta vista.</p>}
+              {ver.map((o) => (
+                <div key={o.id} data-test="opinion-item" className={'rounded-2xl p-3 border ' + (o.leida ? 'bg-[#0D211A] border-emerald-900/30' : 'bg-[#112A20] border-[#D4AF37]/40')}>
+                  <div className="flex items-center justify-between"><span className="text-[#D4AF37] text-base">{'★'.repeat(o.estrellas)}<span className="text-slate-600">{'★'.repeat(5 - o.estrellas)}</span></span><span className="text-[10px] text-slate-400">{new Date(o.creado).toLocaleString('es-CO')}</span></div>
+                  <p className="text-[11px] font-bold text-emerald-300 mt-0.5">{(TIPOS_OPINION.find((t) => t[0] === o.tipo) || [0, o.tipo])[1]} · {o.correo} · {o.plan || '—'} · v{o.version || '?'}{o.contacto ? ' · pide respuesta' : ''}</p>
+                  {o.mensaje && <p className="text-sm text-slate-100 mt-1 whitespace-pre-wrap">{o.mensaje}</p>}
+                  <button onClick={() => marcar(o)} className="mt-1.5 text-[11px] font-bold text-emerald-400 hover:underline">{o.leida ? 'Marcar como sin leer' : '✓ Marcar como leída'}</button>
+                </div>
+              ))}
+            </div>
+          );
+        };
+
         function AdminUsuarios({ token }) {
           const [lista, setLista] = useState(null);
           const [error, setError] = useState('');
@@ -2859,6 +2935,7 @@
           const [nombreOmitido, setNombreOmitidoRaw] = useState(false);
           const [fotoUsuario, setFotoUsuarioRaw] = useState('');
           const [modalFoto, setModalFoto] = useState(false);
+          const [verOpinion, setVerOpinion] = useState(false);
           const [juegoActual, setJuegoActual] = useState(null);
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
           const [vehiculos, setVehiculosRaw] = useState([]);
@@ -4380,10 +4457,12 @@
                   {esSuperAdmin && (
                     <button onClick={() => setTab('admin')} className="bg-[#D4AF37]/20 text-[#D4AF37] px-3.5 py-1.5 rounded-xl text-xs font-bold border border-[#D4AF37]/50">Admin</button>
                   )}
+                  <button data-test="btn-opinion" onClick={() => setVerOpinion(true)} className="bg-emerald-500/15 text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold border border-emerald-500/30">💬 Opinión</button>
                   <button onClick={cerrarSesion} className="bg-red-500/20 text-red-300 px-3.5 py-1.5 rounded-xl text-xs font-bold border border-red-500/30">Salir</button>
                 </div>
               </div>
 
+              {verOpinion && sesion && <OpinionModal token={sesion.access_token} plan={acceso && acceso.tipo} notificar={notificar} onCerrar={() => setVerOpinion(false)} />}
               <AvisosDoc avisos={avisosDoc} onListo={cerrarAvisoDoc} onManana={mananaAvisoDoc} />
               <AvisosCumple avisos={avisosCumple} onListo={cerrarAvisoCumple} onFelicitar={felicitarCumple} />
               <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
@@ -4912,6 +4991,9 @@
                     <h3 className="text-lg font-extrabold text-[#D4AF37] border-b border-emerald-900/40 pb-2">{t.adminPanel}</h3>
 
                     <AdminUsuarios token={sesion.access_token} />
+
+                    <div className="border-t border-emerald-900/40 pt-3"></div>
+                    <AdminOpiniones token={sesion.access_token} />
 
                     <div className="border-t border-emerald-900/40 pt-3"></div>
 
