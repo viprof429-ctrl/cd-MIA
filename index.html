@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-09.1">
+    <meta name="mia-version" content="2026-12-12.1">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -543,6 +543,7 @@
                   cuentasPorPagar: rawData?.cuentasPorPagar || rawData?.cuentas_por_pagar || [],
                   terceros: rawData?.terceros || [],
                   vehiculos: rawData?.vehiculos || [],
+                  cumples: rawData?.cumples || [],
                   bienes: rawData?.bienes || [],
                   papelera: rawData?.papelera || [],
                   cajaFuerte: rawData?.cajaFuerte || null,
@@ -772,6 +773,223 @@
           else { carro = {}; [1, 2, 3, 4, 5].forEach(d => { carro[String(d)] = pDig((pp.dias || {})[d]); }); }
           return { modo: pp.modo === 'paridad' ? 'paridad' : 'semana', carro, moto: carro, horario_carro: pp.horario || '', horario_moto: pp.horario || '', digito_moto: pp.digitoMoto || 'ultimo' };
         };
+
+        // ===== Cumpleaños (Multimedia): foto opcional, aviso anual, mensaje de felicitación y calendario del celular =====
+        const CUMPLE_RELACIONES = [['mama', 'Mamá'], ['papa', 'Papá'], ['pareja', 'Pareja'], ['hijo', 'Hijo o hija'], ['hermano', 'Hermano o hermana'], ['abuelo', 'Abuelo o abuela'], ['amigo', 'Amigo o amiga'], ['jefe', 'Jefe o jefa'], ['colega', 'Colega o cliente'], ['otro', 'Otro']];
+        const CUMPLE_TONOS = [['carino', 'Cariñoso'], ['divertido', 'Divertido'], ['formal', 'Formal']];
+        const CUMPLE_MENSAJES = {
+          carino: [
+            '¡Feliz cumpleaños, {n}! 🎂 Que este nuevo año de vida venga cargado de salud, amor y momentos hermosos. Te quiero mucho.',
+            '{n}, hoy es tu día y quiero que lo disfrutes al máximo. 🎉 Gracias por existir y por todo lo bueno que le das a mi vida. ¡Feliz cumple!',
+            '¡Felicidades, {n}! 🥳 Deseo de corazón que se cumplan todos tus sueños y que Dios te llene de bendiciones este año.',
+            'Hoy celebramos a una persona muy especial: ¡tú, {n}! 💛 Que tengas un cumpleaños lleno de abrazos, risas y cariño.',
+            '{n}, que este nuevo año te sorprenda con alegrías enormes. 🎈 Gracias por tu cariño de siempre. ¡Feliz cumpleaños!'
+          ],
+          divertido: [
+            '¡Feliz cumple, {n}! 🎂 Un año más de experiencia... y los mismos pocos ganas de hacer dieta hoy. ¡A celebrar!',
+            '{n}, no estás viejo, ¡estás en edición de colección! 😄 Feliz cumpleaños, que no falte el pastel ni la rumba.',
+            '¡Felicidades, {n}! 🥳 Hoy se vale todo: pastel doble, fotos bonitas y cero preocupaciones. ¡Que lo disfrutes!',
+            'Feliz cumpleaños, {n}. 🎉 Dicen que con los años uno se pone mejor... tú estás en pleno proceso de mejora continua. 😜',
+            '¡{n}, hoy es tu día! 🎈 Prometo no recordarte cuántos años cumples, pero sí que me debes una torta. ¡Feliz cumple!'
+          ],
+          formal: [
+            'Estimado(a) {n}: le deseo un muy feliz cumpleaños. Que este nuevo año le traiga salud, prosperidad y muchos éxitos.',
+            '{n}, reciba un cordial saludo y mis mejores deseos en este día tan especial. ¡Feliz cumpleaños!',
+            'Es un gusto saludarle en su cumpleaños, {n}. Le deseo un año lleno de logros, bienestar y gratas satisfacciones.',
+            '¡Feliz cumpleaños, {n}! Agradezco su amabilidad y le deseo un día muy especial junto a quienes más aprecia.',
+            'Muchas felicidades en su día, {n}. Que Dios le conceda salud, paz y bendiciones durante este nuevo año.'
+          ]
+        };
+        const CUMPLE_EXTRA = {
+          mama: 'Gracias por tu amor y por todo lo que haces por mí. Eres lo más grande que tengo. ❤️',
+          papa: 'Gracias por tu ejemplo y por cuidarme siempre. Te quiero mucho, papá. 💪',
+          pareja: 'Gracias por caminar a mi lado. Contigo todo es mejor. 💞',
+          hijo: 'Eres mi mayor orgullo y mi mayor alegría. Te amo. 🥰',
+          hermano: 'Gracias por ser mi compañero de toda la vida. 🤗',
+          abuelo: 'Gracias por tu sabiduría, tus consejos y tu cariño infinito. 🌷',
+          amigo: 'Qué suerte tengo de tener un amigo como tú. 🤝',
+          jefe: '',
+          colega: '',
+          otro: ''
+        };
+        const nombreCumple = (c) => (c.apodo && c.apodo.trim()) || (c.nombre && c.nombre.trim()) || '';
+        const mensajeCumple = (c, relacion, tono, idx) => {
+          const lista = CUMPLE_MENSAJES[tono] || CUMPLE_MENSAJES.carino;
+          const base = lista[((idx % lista.length) + lista.length) % lista.length].replace(/\{n\}/g, nombreCumple(c));
+          const extra = tono === 'formal' ? '' : (CUMPLE_EXTRA[relacion] || '');
+          return extra ? base + '\n\n' + extra : base;
+        };
+        const proxCumple = (c, hoy) => {
+          const h = hoy || new Date();
+          const h0 = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+          const mk = (y) => { const f = new Date(y, c.mes - 1, c.dia); return f.getMonth() !== c.mes - 1 ? new Date(y, c.mes - 1, 28) : f; };
+          let f = mk(h0.getFullYear());
+          if (f < h0) f = mk(h0.getFullYear() + 1);
+          return { f, dias: Math.round((f - h0) / 86400000), edad: c.anio ? f.getFullYear() - c.anio : null };
+        };
+        const textoDiasCumple = (d) => d === 0 ? '¡Hoy cumple! 🎉' : d === 1 ? 'Mañana' : 'Faltan ' + d + ' días';
+        const calcularAvisosCumple = (cumples, ahora) => {
+          const out = [];
+          (cumples || []).forEach((c) => {
+            const info = proxCumple(c, ahora);
+            const [hh, mm] = String(c.hora || '08:00').split(':').map(Number);
+            const pasoHora = ahora.getHours() * 60 + ahora.getMinutes() >= (hh || 0) * 60 + (mm || 0);
+            const anio = info.f.getFullYear();
+            if (c.avisoDia !== false && info.dias === 0 && pasoHora) out.push({ c, tipo: 'hoy', info, clave: 'cumple|' + c.id + '|' + anio + '|hoy' });
+            if (c.avisoAntes && info.dias === 1 && pasoHora) out.push({ c, tipo: 'manana', info, clave: 'cumple|' + c.id + '|' + anio + '|manana' });
+          });
+          return out;
+        };
+        const AvisosCumple = ({ avisos, onListo, onFelicitar }) => {
+          if (!avisos.length) return null;
+          return (
+            <div className="px-4 pt-3 space-y-2">
+              {avisos.map((a) => (
+                <div key={a.clave} data-test="aviso-cumple" className="rounded-2xl p-3 border bg-fuchsia-950/30 border-fuchsia-400/40">
+                  <div className="flex items-start gap-2">
+                    <span className="text-xl">🎂</span>
+                    <p className="flex-1 text-[13px] font-extrabold text-fuchsia-100">{a.tipo === 'hoy' ? 'Hoy cumple años ' : 'Mañana cumple años '}{nombreCumple(a.c)}{a.info.edad ? ' (' + a.info.edad + ')' : ''}</p>
+                  </div>
+                  <div className="flex gap-2 mt-2.5">
+                    <button onClick={() => onFelicitar(a)} className="flex-1 bg-[#10B981] text-[#0D211A] font-extrabold py-2 rounded-xl text-xs">🎁 Felicitar</button>
+                    <button onClick={() => onListo(a)} className="flex-1 bg-slate-700 text-white font-bold py-2 rounded-xl text-xs">Listo</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        };
+        const icsTexto = (c) => {
+          const info = proxCumple(c, new Date());
+          const p2 = (n) => String(n).padStart(2, '0');
+          const f = info.f, ymd = '' + f.getFullYear() + p2(f.getMonth() + 1) + p2(f.getDate());
+          const [hh, mm] = String(c.hora || '08:00').split(':').map(Number);
+          const min = (hh || 0) * 60 + (mm || 0);
+          const esc = (t) => String(t).replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
+          const alarma = (trigger, txt) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(txt), 'TRIGGER:' + trigger, 'END:VALARM'];
+          const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MIA//Cumpleanos//ES', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', 'UID:mia-cumple-' + c.id + '@mia.ingetef.com', 'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), 'DTSTART;VALUE=DATE:' + ymd, 'RRULE:FREQ=YEARLY', 'SUMMARY:' + esc('🎂 Cumpleaños de ' + nombreCumple(c))];
+          if (c.avisoAntes) lineas.push(...alarma('-PT' + (1440 - min) + 'M', 'Mañana cumple años ' + nombreCumple(c)));
+          if (c.avisoDia !== false) lineas.push(...alarma('PT' + min + 'M', 'Hoy cumple años ' + nombreCumple(c)));
+          lineas.push('END:VEVENT', 'END:VCALENDAR');
+          return lineas.join('\r\n');
+        };
+        const CumplesVista = ({ cumples, setCumples, onVolver, limite, onLimite, notificar, inicial }) => {
+          const vacio = { id: null, nombre: '', apodo: '', dia: '', mes: '', anio: '', foto: '', avisoAntes: true, avisoDia: true, hora: '08:00', relacion: 'amigo', tono: 'carino' };
+          const [form, setForm] = useState(null);
+          const [selId, setSelId] = useState(inicial || null);
+          const [idx, setIdx] = useState(0);
+          const [msg, setMsg] = useState('');
+          const [msgEditado, setMsgEditado] = useState(false);
+          const hoy = new Date();
+          const lista = (cumples || []).map((c) => ({ c, info: proxCumple(c, hoy) })).sort((a, b) => a.info.dias - b.info.dias);
+          const sel = (cumples || []).find((c) => c.id === selId) || null;
+          const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+          const cls = 'w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none';
+          const regenerar = (c, i) => { setMsg(mensajeCumple(c, c.relacion || 'otro', c.tono || 'carino', i)); setMsgEditado(false); };
+          useEffect(() => { if (sel && !msgEditado) setMsg(mensajeCumple(sel, sel.relacion || 'otro', sel.tono || 'carino', idx)); }, [selId, sel && sel.relacion, sel && sel.tono, sel && sel.nombre, sel && sel.apodo, idx]);
+          const abrirNuevo = () => { if (limite && (cumples || []).length >= limite) { onLimite(); return; } setForm({ ...vacio }); };
+          const elegirFoto = (archivo) => {
+            if (!archivo || !/^image\//.test(archivo.type)) { notificar('Foto', 'Elige una imagen (JPG o PNG).'); return; }
+            const url = URL.createObjectURL(archivo); const img = new Image();
+            img.onload = () => { const lado = 160, cv = document.createElement('canvas'); cv.width = lado; cv.height = lado; const m = Math.min(img.width, img.height); cv.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, lado, lado); URL.revokeObjectURL(url); setForm((f) => ({ ...f, foto: cv.toDataURL('image/jpeg', 0.8) })); };
+            img.onerror = () => { URL.revokeObjectURL(url); notificar('Foto', 'No se pudo leer esa imagen.'); };
+            img.src = url;
+          };
+          const guardar = () => {
+            const f = form;
+            if (!f.nombre.trim() && !f.apodo.trim()) { notificar('Falta el nombre', 'Escribe el nombre o el apodo de la persona.'); return; }
+            const d = parseInt(f.dia, 10), m = parseInt(f.mes, 10), a = f.anio ? parseInt(f.anio, 10) : null;
+            const ok = d >= 1 && m >= 1 && m <= 12 && d <= new Date(2024, m, 0).getDate();
+            if (!ok) { notificar('Fecha', 'Elige el día y el mes del cumpleaños.'); return; }
+            if (a && (a < 1900 || a > new Date().getFullYear())) { notificar('Año', 'Revisa el año de nacimiento o déjalo vacío.'); return; }
+            const reg = { id: f.id || Date.now(), nombre: f.nombre.trim(), apodo: f.apodo.trim(), dia: d, mes: m, anio: a, foto: f.foto || '', avisoAntes: !!f.avisoAntes, avisoDia: !!f.avisoDia, hora: f.hora || '08:00', relacion: f.relacion, tono: f.tono };
+            setCumples((prev) => f.id ? prev.map((x) => x.id === f.id ? reg : x) : prev.concat([reg]));
+            setForm(null); setSelId(reg.id); setIdx(0); setMsgEditado(false);
+          };
+          const borrar = (c) => { if (window.confirm('¿Borrar el cumpleaños de ' + nombreCumple(c) + '?')) { setCumples((prev) => prev.filter((x) => x.id !== c.id)); setSelId(null); } };
+          const copiar = async () => { try { await navigator.clipboard.writeText(msg); notificar('Copiado', 'El mensaje quedó copiado. Pégalo donde quieras.'); } catch (e) { notificar('Copiar', 'No se pudo copiar. Mantén presionado el texto para copiarlo.'); } };
+          const whatsapp = () => { window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank'); };
+          const compartir = async () => { try { if (navigator.share) await navigator.share({ text: msg }); else copiar(); } catch (e) {} };
+          const calendario = (c) => {
+            const blob = new Blob([icsTexto(c)], { type: 'text/calendar;charset=utf-8' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cumple-' + nombreCumple(c).replace(/[^\wáéíóúñ]+/gi, '-') + '.ics';
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+            notificar('Calendario', 'Abre el archivo y pulsa "Agregar" para que el calendario de tu celular te avise cada año, aunque MIA esté cerrada.');
+          };
+          const Avatar = ({ c, t }) => c.foto ? <img src={c.foto} alt="" className={(t || 'w-12 h-12') + ' rounded-full object-cover border border-emerald-700'} /> : <span className={(t || 'w-12 h-12') + ' rounded-full bg-[#0D211A] border border-emerald-900/50 flex items-center justify-center text-xl'}>🎂</span>;
+          if (form) {
+            return (
+              <div data-test="cumple-form">
+                <div className="flex justify-between items-center mb-3"><h3 className="text-lg font-extrabold text-slate-100">{form.id ? 'Editar cumpleaños' : 'Nuevo cumpleaños'}</h3><button onClick={() => setForm(null)} className="text-xs text-emerald-400 font-bold hover:underline">Cancelar</button></div>
+                <div className="flex items-center gap-3 mb-3">
+                  {form.foto ? <img src={form.foto} alt="" className="w-16 h-16 rounded-full object-cover border border-emerald-700" /> : <span className="w-16 h-16 rounded-full bg-[#0D211A] border border-emerald-900/50 flex items-center justify-center text-2xl">🎂</span>}
+                  <label className="flex-1 text-center bg-[#16382D] border border-emerald-900/40 text-emerald-300 font-bold text-xs rounded-2xl py-3 cursor-pointer">📷 {form.foto ? 'Cambiar foto' : 'Agregar foto (opcional)'}<input type="file" accept="image/*" className="hidden" onChange={(e) => { elegirFoto(e.target.files && e.target.files[0]); e.target.value = ''; }} /></label>
+                  {form.foto && <button onClick={() => setForm({ ...form, foto: '' })} className="text-xs text-red-300 font-bold">Quitar</button>}
+                </div>
+                <input data-test="cumple-nombre" className={cls + ' mb-2'} placeholder="Nombre (opcional si pones apodo)" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+                <input data-test="cumple-apodo" className={cls + ' mb-3'} placeholder="Apodo (opcional si pones nombre)" value={form.apodo} onChange={(e) => setForm({ ...form, apodo: e.target.value })} />
+                <p className="text-xs text-emerald-300 font-bold mb-1">Fecha de cumpleaños</p>
+                <div className="flex gap-2 mb-3">
+                  <select data-test="cumple-dia" className={cls} style={{ flex: 1 }} value={form.dia} onChange={(e) => setForm({ ...form, dia: e.target.value })}><option value="">Día</option>{Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}</select>
+                  <select data-test="cumple-mes" className={cls} style={{ flex: 2 }} value={form.mes} onChange={(e) => setForm({ ...form, mes: e.target.value })}><option value="">Mes</option>{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
+                  <input data-test="cumple-anio" className={cls} style={{ flex: 2 }} inputMode="numeric" maxLength={4} placeholder="Año (opcional)" value={form.anio} onChange={(e) => setForm({ ...form, anio: e.target.value.replace(/\D/g, '') })} />
+                </div>
+                <p className="text-xs text-emerald-300 font-bold mb-1">Avisarme cada año</p>
+                <div className="bg-[#16382D] rounded-2xl p-3 border border-emerald-900/30 mb-3 space-y-2">
+                  <label className="flex items-center gap-2 text-sm text-slate-100"><input data-test="cumple-antes" type="checkbox" checked={form.avisoAntes} onChange={(e) => setForm({ ...form, avisoAntes: e.target.checked })} /> Un día antes</label>
+                  <label className="flex items-center gap-2 text-sm text-slate-100"><input data-test="cumple-dia-chk" type="checkbox" checked={form.avisoDia} onChange={(e) => setForm({ ...form, avisoDia: e.target.checked })} /> El mismo día</label>
+                  <label className="flex items-center gap-2 text-sm text-slate-100">A las <input data-test="cumple-hora" type="time" value={form.hora} onChange={(e) => setForm({ ...form, hora: e.target.value })} className="bg-[#0D211A] rounded-xl p-2 border border-emerald-900/40 text-sm text-slate-100" /></label>
+                </div>
+                <p className="text-xs text-emerald-300 font-bold mb-1">Para el mensaje de felicitación</p>
+                <div className="flex gap-2 mb-4">
+                  <select className={cls} value={form.relacion} onChange={(e) => setForm({ ...form, relacion: e.target.value })}>{CUMPLE_RELACIONES.map((r) => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select>
+                  <select className={cls} value={form.tono} onChange={(e) => setForm({ ...form, tono: e.target.value })}>{CUMPLE_TONOS.map((r) => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select>
+                </div>
+                <button data-test="cumple-guardar" onClick={guardar} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3.5 rounded-2xl">Guardar cumpleaños</button>
+              </div>
+            );
+          }
+          if (sel) {
+            const info = proxCumple(sel, hoy);
+            return (
+              <div data-test="cumple-detalle">
+                <div className="flex justify-between items-center mb-3"><button onClick={() => { setSelId(null); setMsgEditado(false); setIdx(0); }} className="text-xs text-emerald-400 font-bold hover:underline">‹ Cumpleaños</button></div>
+                <div className="flex items-center gap-3 mb-3"><Avatar c={sel} t="w-16 h-16" /><div className="flex-1"><p className="text-lg font-extrabold text-slate-100">{nombreCumple(sel)}</p>{sel.nombre && sel.apodo && <p className="text-xs text-slate-400">{sel.nombre}</p>}<p className="text-xs text-[#F3E3A0] font-bold">{textoDiasCumple(info.dias)} · {info.f.getDate()} de {MESES[info.f.getMonth()]}{info.edad ? ' · cumple ' + info.edad : ''}</p></div></div>
+                <p className="text-xs text-emerald-300 font-bold mb-1">🎁 Mensaje de felicitación</p>
+                <div className="flex gap-2 mb-2">
+                  <select data-test="cumple-rel" className={cls} value={sel.relacion || 'otro'} onChange={(e) => { const v = e.target.value; setMsgEditado(false); setCumples((prev) => prev.map((x) => x.id === sel.id ? { ...x, relacion: v } : x)); }}>{CUMPLE_RELACIONES.map((r) => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select>
+                  <select data-test="cumple-tono" className={cls} value={sel.tono || 'carino'} onChange={(e) => { const v = e.target.value; setMsgEditado(false); setCumples((prev) => prev.map((x) => x.id === sel.id ? { ...x, tono: v } : x)); }}>{CUMPLE_TONOS.map((r) => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</select>
+                </div>
+                <textarea data-test="cumple-msg" rows={6} className={cls + ' mb-2'} value={msg} onChange={(e) => { setMsg(e.target.value); setMsgEditado(true); }} />
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <button data-test="cumple-otro" onClick={() => { setMsgEditado(false); setIdx(idx + 1); }} className="bg-[#16382D] border border-emerald-900/40 text-emerald-300 font-bold text-xs rounded-2xl py-3">🔄 Otro mensaje</button>
+                  <button onClick={copiar} className="bg-[#16382D] border border-emerald-900/40 text-emerald-300 font-bold text-xs rounded-2xl py-3">📋 Copiar</button>
+                  <button data-test="cumple-wa" onClick={whatsapp} className="bg-[#10B981] text-[#0D211A] font-extrabold text-xs rounded-2xl py-3">💬 WhatsApp</button>
+                  <button onClick={compartir} className="bg-[#16382D] border border-emerald-900/40 text-emerald-300 font-bold text-xs rounded-2xl py-3">📤 Compartir</button>
+                </div>
+                <button data-test="cumple-ics" onClick={() => calendario(sel)} className="w-full bg-[#16382D] border border-[#D4AF37]/40 text-[#F3E3A0] font-bold text-sm rounded-2xl py-3 mb-2">📅 Agregar al calendario del celular</button>
+                <p className="text-[11px] text-slate-500 mb-3 text-center">Así el celular te avisa cada año aunque MIA esté cerrada.</p>
+                <div className="flex gap-2"><button onClick={() => setForm({ ...vacio, ...sel, id: sel.id, anio: sel.anio || '', dia: String(sel.dia), mes: String(sel.mes) })} className="flex-1 bg-slate-700 text-white font-bold py-2.5 rounded-2xl text-xs">✏️ Editar</button><button onClick={() => borrar(sel)} className="flex-1 bg-red-900/40 text-red-200 font-bold py-2.5 rounded-2xl text-xs border border-red-500/30">🗑 Borrar</button></div>
+              </div>
+            );
+          }
+          return (
+            <div data-test="cumple-lista">
+              <div className="flex justify-between items-center mb-1"><h3 className="text-lg font-extrabold text-slate-100">🎂 Cumpleaños</h3><button onClick={onVolver} className="text-xs text-emerald-400 font-bold hover:underline">‹ Multimedia</button></div>
+              <p className="text-[13px] text-emerald-300 mb-3">Nunca más se te pasa un cumpleaños.{limite ? ' En MIA Gratis puedes guardar hasta ' + limite + ' personas (' + (cumples || []).length + '/' + limite + ').' : ''}</p>
+              <button data-test="cumple-nuevo" onClick={abrirNuevo} className="w-full bg-[#10B981] text-[#0D211A] font-extrabold py-3 rounded-2xl mb-3">+ Agregar cumpleaños</button>
+              {lista.length === 0 && <p className="text-sm text-slate-400 text-center py-6">Aún no has agregado cumpleaños.</p>}
+              {lista.map(({ c, info }) => (
+                <button key={c.id} data-test="cumple-item" onClick={() => { setSelId(c.id); setIdx(0); setMsgEditado(false); }} className="w-full text-left bg-[#16382D] rounded-3xl p-3 my-2 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                  <Avatar c={c} />
+                  <span className="flex-1 min-w-0"><span className="block text-base font-bold text-slate-100 truncate">{nombreCumple(c)}</span><span className="block text-xs text-slate-400">{c.dia} de {MESES[c.mes - 1]}{info.edad ? ' · cumple ' + info.edad : ''}</span></span>
+                  <span className={'text-xs font-extrabold ' + (info.dias <= 1 ? 'text-fuchsia-300' : 'text-[#F3E3A0]')}>{textoDiasCumple(info.dias)}</span>
+                </button>
+              ))}
+            </div>
+          );
+        };
+
         const VehiculoVista = ({ vehiculos, setVehiculos, simbolo, onVolver, token, cuentas, onGasto, onBorrarGasto, onTarjeta, soloVer, uid, plan, archivos, onArchivos }) => {
           const [verDoc, setVerDoc] = useState(null);
           const [selId, setSelId] = React.useState(null);
@@ -2644,6 +2862,8 @@
           const [juegoActual, setJuegoActual] = useState(null);
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
           const [vehiculos, setVehiculosRaw] = useState([]);
+          const [cumples, setCumples] = useState([]);
+          const [cumpleSel, setCumpleSel] = useState(null);
           const [bienes, setBienesRaw] = useState([]);
           const [papelera, setPapeleraRaw] = useState([]);
           const [verPapelera, setVerPapelera] = useState(false);
@@ -2812,6 +3032,7 @@
             setCuentasPorPagar(d.cuentasPorPagar || []);
             setTerceros(d.terceros || []);
             setVehiculos(d.vehiculos || []);
+            setCumples(d.cumples || []);
             setBienes(d.bienes || []);
             setPapelera(d.papelera || []);
             setCajaFuerte(d.cajaFuerte || null);
@@ -2878,6 +3099,7 @@
                   setCuentasPorPagar(cloudData.cuentasPorPagar || []);
                   setTerceros(cloudData.terceros || []);
                   setVehiculos(cloudData.vehiculos || []);
+                  setCumples(cloudData.cumples || []);
                   setBienes(cloudData.bienes || []);
                   setPapelera(cloudData.papelera || []);
                   setCajaFuerte(cloudData.cajaFuerte || null);
@@ -2907,6 +3129,7 @@
             setCuentasPorPagar((nube.cuentasPorPagar || []).concat(nuevos(nube.cuentasPorPagar, local.cuentasPorPagar)));
             setTerceros((nube.terceros || []).concat(nuevos(nube.terceros, local.terceros)));
             setVehiculos(nube.vehiculos || []);
+            setCumples((nube.cumples || []).concat(nuevos(nube.cumples, local.cumples)));
             setBienes(nube.bienes || []);
             setPapelera(nube.papelera || []);
             setCajaFuerte(nube.cajaFuerte || null);
@@ -2957,7 +3180,7 @@
             if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
               const payload = {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               };
               ultimoPayloadRef.current = payload;
               const t0 = Date.now();
@@ -2966,7 +3189,7 @@
               guardarCache(sesion.user_id, { v: versionNubeRef.current, t: desdeRef.current, pend: true, data: payload });
               cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => intentarGuardar(payload, t0));
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           useEffect(() => {
             const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(!pendRef.current)).then(() => reintentarPendiente()); } };
@@ -3058,7 +3281,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]); setVehiculos([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null); setCatsPropias({ Gasto: [], Ingreso: [] });
+            setTerceros([]); setVehiculos([]); setCumples([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null); setCatsPropias({ Gasto: [], Ingreso: [] });
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -3114,7 +3337,7 @@
           const pedirOro = (que) => notificar('Función de MIA Oro 🥇', (que ? que + '\n\n' : '') + 'Adquiere MIA Oro (pago único USD 5) para usarla sin límites.');
           const inicioMesISO = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01'; })();
           const soloVer = (que) => () => { pedirOro(que + ' En MIA Gratis solo puedes verlo.'); };
-          const LIM_CUENTAS_GRATIS = 3, LIM_CARTERA_GRATIS = 3, JUEGOS_GRATIS = ['trivia', 'gastoingreso'];
+          const LIM_CUENTAS_GRATIS = 3, LIM_CARTERA_GRATIS = 3, LIM_CUMPLES_GRATIS = 3, JUEGOS_GRATIS = ['trivia', 'gastoingreso'];
           const CAT_DEUDA = ['Pago tarjeta de crédito', 'Pago crédito'];
           const esCatDeuda = tipoMovimiento === 'Gasto' && CAT_DEUDA.includes(categoriaSeleccionada);
           const tiposPasivoDeCat = categoriaSeleccionada === 'Pago crédito' ? ['Crédito'] : ['Tarjeta de crédito', 'Crédito rotativo'];
@@ -3471,6 +3694,16 @@
             if (rec && new Date(rec).getTime() <= ahoraD.getTime() && !leerRecOk()[v.id + '|' + d.k + '|' + rec]) avisosDoc.push({ veh: v, k: d.k, doc: d, rec, fecha: (v.docs || {})[d.k] || '' });
           }));
           const avisosDocKey = avisosDoc.map((a) => a.veh.id + a.k + a.rec).join(',');
+          const avisosCumple = calcularAvisosCumple(cumples, ahoraD).filter((a) => !leerRecOk()[a.clave]);
+          const avisosCumpleKey = avisosCumple.map((a) => a.clave).join(',');
+          useEffect(() => {
+            avisosCumple.forEach((a) => {
+              const k = 'mia_cumple_notif_' + a.clave;
+              try { if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || localStorage.getItem(k)) return; localStorage.setItem(k, '1'); new Notification('MIA · 🎂 ' + (a.tipo === 'hoy' ? 'Hoy' : 'Mañana') + ' cumple años ' + nombreCumple(a.c)); } catch (e) {}
+            });
+          }, [avisosCumpleKey]);
+          const cerrarAvisoCumple = (a) => { const d = leerRecOk(); d[a.clave] = 1; try { localStorage.setItem('mia_rec_ok', JSON.stringify(d)); } catch (e) {} setAhoraTick(Date.now()); };
+          const felicitarCumple = (a) => { cerrarAvisoCumple(a); setCumpleSel(a.c.id); setMultiSub('cumples'); setTab('multi'); };
           useEffect(() => {
             avisosDoc.forEach((a) => {
               const k = 'mia_rec_notif_' + a.veh.id + '_' + a.k + '_' + a.rec;
@@ -4152,6 +4385,7 @@
               </div>
 
               <AvisosDoc avisos={avisosDoc} onListo={cerrarAvisoDoc} onManana={mananaAvisoDoc} />
+              <AvisosCumple avisos={avisosCumple} onListo={cerrarAvisoCumple} onFelicitar={felicitarCumple} />
               <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
@@ -4386,6 +4620,11 @@
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Vehículo</span><span className="block text-xs text-slate-400">Tanqueo, mantenimiento, SOAT, tecno y gastos de tu carro o moto</span></span>
                           <span className="text-[#D4AF37] font-bold">›</span>
                         </button>
+                        <button data-test="menu-cumples" onClick={() => { setCumpleSel(null); setMultiSub('cumples'); }} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
+                          <span className="text-3xl">🎂</span>
+                          <span className="flex-1"><span className="block text-base font-bold text-slate-100">Cumpleaños <span className="text-[10px] bg-[#D4AF37] text-[#0D211A] rounded-full px-1.5 py-0.5 align-middle ml-1">NUEVO</span></span><span className="block text-xs text-slate-400">Avisos cada año, mensaje de felicitación y calendario</span></span>
+                          <span className="text-[#D4AF37] font-bold">›</span>
+                        </button>
                         <button onClick={() => setMultiSub('caja')} className="w-full text-left bg-[#16382D] rounded-3xl p-4 my-3 shadow-md border border-emerald-900/30 flex items-center gap-3 active:scale-[.99] transition">
                           <span className="text-3xl">🔐</span>
                           <span className="flex-1"><span className="block text-base font-bold text-slate-100">Caja Fuerte</span><span className="block text-xs text-slate-400">Guarda con clave tus contraseñas de correos, bancos y más</span></span>
@@ -4400,6 +4639,9 @@
                     )}
                     {multiSub === 'indicadores' && (
                       <IndicadoresVista basico={gratis} onOro={() => pedirOro('Ver todos los indicadores (euro, UVR, DTF, usura, IPC, petróleo).')} token={sesion && sesion.access_token} movimientos={movimientos} patrimonio={patrimonioTotal} cxc={totalCxCPendiente} cxp={totalCxPPendiente} simbolo={simboloMoneda} onVolver={() => setMultiSub(null)} />
+                    )}
+                    {multiSub === 'cumples' && (
+                      <CumplesVista key={cumpleSel || 'x'} inicial={cumpleSel} cumples={cumples} setCumples={setCumples} onVolver={() => setMultiSub(null)} limite={gratis ? LIM_CUMPLES_GRATIS : 0} onLimite={() => pedirOro('MIA Gratis permite guardar hasta ' + LIM_CUMPLES_GRATIS + ' cumpleaños.')} notificar={notificar} />
                     )}
                     {multiSub === 'caja' && (
                       <CajaFuerteVista caja={cajaFuerte} setCaja={gratis ? soloVer('Guardar o cambiar claves en la Caja Fuerte.') : setCajaFuerte} onVolver={() => setMultiSub(null)} />

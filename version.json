@@ -1,8 +1,10 @@
 {
-  "version": "2026-12-09.1",
-  "titulo": "MIA se actualizó para mejorar",
+  "version": "2026-12-12.1",
+  "titulo": "🎂 Novedad: Cumpleaños en MIA",
   "notas": [
-    "MIA ahora funciona sin internet: registra tus movimientos y se envían solos cuando vuelva la conexión",
-    "Abre MIA una vez con internet para que quede lista para usar sin conexión"
+    "Guarda los cumpleaños de tu gente (con foto si quieres) y recibe avisos cada año",
+    "Genera un mensaje de felicitación y envíalo por WhatsApp",
+    "Agrégalos al calendario del celular para que te avise aunque MIA esté cerrada",
+    "Lo encuentras en Multimedia → Cumpleaños"
   ]
 }
