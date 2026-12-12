@@ -1,10 +1,8 @@
 {
-  "version": "2026-12-12.1",
-  "titulo": "🎂 Novedad: Cumpleaños en MIA",
+  "version": "2026-12-12.2",
+  "titulo": "💬 Cuéntanos qué piensas de MIA",
   "notas": [
-    "Guarda los cumpleaños de tu gente (con foto si quieres) y recibe avisos cada año",
-    "Genera un mensaje de felicitación y envíalo por WhatsApp",
-    "Agrégalos al calendario del celular para que te avise aunque MIA esté cerrada",
-    "Lo encuentras en Multimedia → Cumpleaños"
+    "Nuevo botón \"💬 Opinión\" arriba: califica MIA con estrellas y envíanos tus sugerencias",
+    "Leemos todos los mensajes para seguir mejorando MIA para ti"
   ]
 }
