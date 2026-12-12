@@ -1,8 +1,11 @@
 {
-  "version": "2026-12-12.2",
-  "titulo": "💬 Cuéntanos qué piensas de MIA",
+  "version": "2026-12-12.3",
+  "titulo": "Novedades en MIA",
   "notas": [
-    "Nuevo botón \"💬 Opinión\" arriba: califica MIA con estrellas y envíanos tus sugerencias",
-    "Leemos todos los mensajes para seguir mejorando MIA para ti"
+    "🎂 Nuevo módulo Cumpleaños en Multimedia: recordatorios, mensajes listos y agenda del celular",
+    "💬 Nuevo botón Opinión: califica MIA y envíanos tus sugerencias",
+    "📴 MIA funciona sin internet y sincroniza sola cuando vuelve la conexión",
+    "🧮 Puedes sumar y restar directamente en los campos de dinero",
+    "Tus datos están a salvo: no se tocan con las actualizaciones"
   ]
 }

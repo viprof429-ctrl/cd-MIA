@@ -16,7 +16,7 @@
     } catch (e) { return false; }
   }
 
-  function mostrar(info) {
+  function mostrar(info, yaActualizada) {
     if (mostrando) return;
     mostrando = true;
     var fondo = document.createElement('div');
@@ -30,7 +30,7 @@
     h.textContent = '✨ ' + (info.titulo || 'MIA se actualizó para mejorar');
     h.style.cssText = 'color:#D4AF37;font-weight:700;font-size:17px;margin-bottom:8px';
     var p = document.createElement('div');
-    p.textContent = 'Hay una versión nueva. Pulsa Aceptar para cargarla.';
+    p.textContent = yaActualizada ? 'Ya estás usando la versión nueva. Esto es lo que cambió:' : 'Hay una versión nueva. Pulsa Aceptar para cargarla.';
     p.style.cssText = 'font-size:13px;color:#bfe3d3;margin-bottom:10px';
     caja.appendChild(h); caja.appendChild(p);
     var notas = Array.isArray(info.notas) ? info.notas.slice(0, 5) : [];
@@ -41,9 +41,10 @@
       caja.appendChild(ul);
     }
     var ok = document.createElement('button');
-    ok.type = 'button'; ok.textContent = 'Aceptar';
+    ok.type = 'button'; ok.textContent = yaActualizada ? 'Entendido' : 'Aceptar';
     ok.style.cssText = 'width:100%;background:#10B981;color:#0D211A;font-weight:800;border:0;border-radius:14px;padding:12px;font-size:15px;cursor:pointer';
     ok.onclick = function () {
+      if (yaActualizada) { fondo.remove(); mostrando = false; return; }
       ok.disabled = true; ok.textContent = 'Actualizando…';
       var ir = function () { location.replace(location.pathname + '?v=' + encodeURIComponent(info.version) + location.hash); };
       try {
@@ -58,9 +59,21 @@
       try { sessionStorage.setItem(SNOOZE_KEY, JSON.stringify({ v: info.version, t: Date.now() })); } catch (e) {}
       fondo.remove(); mostrando = false;
     };
-    caja.appendChild(ok); caja.appendChild(luego);
+    caja.appendChild(ok); if (!yaActualizada) caja.appendChild(luego);
     fondo.appendChild(caja);
     document.body.appendChild(fondo);
+  }
+
+  // La app se carga ya actualizada desde el servidor; aquí se avisa una vez de las novedades de la versión que se está usando.
+  function novedades(info) {
+    var K = 'mia_version_vista', ultima = null;
+    try { ultima = localStorage.getItem(K); } catch (e) { return; }
+    if (ultima === actual) return;
+    try { localStorage.setItem(K, actual); } catch (e) { return; }
+    var existente = false;
+    try { existente = !!localStorage.getItem('mia_sesion'); } catch (e) {}
+    if (!ultima && !existente) return; // usuario nuevo: no hay "novedades" que contar
+    mostrar(info, true);
   }
 
   function revisar() {
@@ -68,7 +81,9 @@
     fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (info) {
-        if (!info || !info.version || info.version === actual || pospuesto(info.version)) return;
+        if (!info || !info.version) return;
+        if (info.version === actual) { novedades(info); return; }
+        if (pospuesto(info.version)) return;
         mostrar(info);
       })
       .catch(function () {});
