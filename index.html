@@ -544,6 +544,7 @@
                   terceros: rawData?.terceros || [],
                   vehiculos: rawData?.vehiculos || [],
                   cumples: rawData?.cumples || [],
+                  presupuestos: rawData?.presupuestos || [],
                   bienes: rawData?.bienes || [],
                   papelera: rawData?.papelera || [],
                   cajaFuerte: rawData?.cajaFuerte || null,
@@ -2688,6 +2689,219 @@
         ];
 
         // ===== Opiniones: el usuario califica y envía sugerencias; llegan al panel de admin y al correo =====
+        // ===== Presupuesto: planear ingresos y egresos por periodo y comparar con lo real =====
+        const PERIODOS_PRES = [['semanal', 'Semanal'], ['quincenal', 'Quincenal'], ['mensual', 'Mensual'], ['semestral', 'Semestral']];
+        const LIM_PRES_GRATIS_RUBROS = 5;
+        const isoDe = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+        const ventanaPres = (periodo, hoy) => {
+          const h = hoy || new Date(); const y = h.getFullYear(), m = h.getMonth(), d = h.getDate();
+          let a, b;
+          if (periodo === 'semanal') { const dow = (h.getDay() + 6) % 7; a = new Date(y, m, d - dow); b = new Date(y, m, d - dow + 6); }
+          else if (periodo === 'quincenal') { if (d <= 15) { a = new Date(y, m, 1); b = new Date(y, m, 15); } else { a = new Date(y, m, 16); b = new Date(y, m + 1, 0); } }
+          else if (periodo === 'mensual') { a = new Date(y, m, 1); b = new Date(y, m + 1, 0); }
+          else if (m < 6) { a = new Date(y, 0, 1); b = new Date(y, 5, 30); }
+          else { a = new Date(y, 6, 1); b = new Date(y, 11, 31); }
+          return { desde: isoDe(a), hasta: isoDe(b) };
+        };
+        const etiquetaVentana = (v) => {
+          const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+          const f = (iso) => { const p = iso.split('-'); return Number(p[2]) + ' ' + M[Number(p[1]) - 1]; };
+          return 'Del ' + f(v.desde) + ' al ' + f(v.hasta) + ' ' + v.hasta.slice(0, 4);
+        };
+        const sumaMovs = (movs, v, tipo, cat, sub) => (movs || []).reduce((a, m) => (!m.transferencia && m.tipo === tipo && m.categoria === cat && m.fecha >= v.desde && m.fecha <= v.hasta && (sub === undefined || m.sub === sub)) ? a + (Number(m.valor) || 0) : a, 0);
+        const topeRubro = (r) => (Number(r.tope) > 0 ? Number(r.tope) : (r.subs || []).reduce((a, x) => a + (Number(x.tope) || 0), 0));
+        const ejecucionPres = (p, movs, hoy) => {
+          const v = ventanaPres(p.periodo, hoy);
+          const ingresos = (p.ingresos || []).map((i) => ({ i, recibido: sumaMovs(movs, v, 'Ingreso', i.cat) }));
+          const egresos = (p.egresos || []).map((r) => {
+            const gastado = sumaMovs(movs, v, 'Gasto', r.cat);
+            const subs = (r.subs || []).map((x) => ({ x, gastado: sumaMovs(movs, v, 'Gasto', r.cat, x.nombre) }));
+            return { r, tope: topeRubro(r), gastado, subs, sinSub: gastado - subs.reduce((a, z) => a + z.gastado, 0) };
+          });
+          const totIng = ingresos.reduce((a, z) => a + (Number(z.i.estimado) || 0), 0);
+          const totRec = ingresos.reduce((a, z) => a + z.recibido, 0);
+          const totTope = egresos.reduce((a, z) => a + z.tope, 0);
+          const totGas = egresos.reduce((a, z) => a + z.gastado, 0);
+          return { v, ingresos, egresos, totIng, totRec, totTope, totGas };
+        };
+        const colorPct = (pct) => pct >= 100 ? '#EF4444' : pct >= 80 ? '#F59E0B' : '#10B981';
+        // Avisos informativos al registrar: se dicen una sola vez al cruzar 80 % y 100 %
+        const avisosPresupuesto = (presupuestos, antes, despues, nuevos, simbolo) => {
+          const out = []; const vistos = {};
+          const dinero = (n) => formatoCOP(n, simbolo);
+          const cruza = (a, b, tope, f) => { if (!(tope > 0)) return null; const pa = a / tope * 100, pb = b / tope * 100; if (pa < 100 && pb >= 100) return 100; if (pa < 80 && pb >= 80 && pb < 100) return 80; return null; };
+          (presupuestos || []).forEach((p) => {
+            nuevos.forEach((m) => {
+              if (m.tipo !== 'Gasto' && m.tipo !== 'Ingreso') return;
+              const v = ventanaPres(p.periodo, new Date(String(m.fecha) + 'T12:00:00'));
+              const nom = PERIODOS_PRES.find((x) => x[0] === p.periodo)[1].toLowerCase();
+              if (m.tipo === 'Gasto') {
+                const r = (p.egresos || []).find((x) => x.cat === m.categoria); if (!r) return;
+                const chequeos = [[r.cat, undefined, topeRubro(r), r.cat]];
+                const sb = m.sub && (r.subs || []).find((x) => x.nombre === m.sub);
+                if (sb && Number(sb.tope) > 0) chequeos.push([r.cat, sb.nombre, Number(sb.tope), r.cat + ' › ' + sb.nombre]);
+                chequeos.forEach((c) => {
+                  const a = sumaMovs(antes, v, 'Gasto', c[0], c[1]), b = sumaMovs(despues, v, 'Gasto', c[0], c[1]);
+                  const k = cruza(a, b, c[2]); if (!k) return;
+                  const clave = p.periodo + c[3] + k; if (vistos[clave]) return; vistos[clave] = 1;
+                  out.push(k === 100 ? '🔴 Llegaste al tope de «' + c[3] + '» (' + nom + '): ' + dinero(b) + ' de ' + dinero(c[2]) + '.' : '🟡 Vas en el ' + Math.round(b / c[2] * 100) + ' % del tope de «' + c[3] + '» (' + nom + '): ' + dinero(b) + ' de ' + dinero(c[2]) + '.');
+                });
+              } else {
+                const i = (p.ingresos || []).find((x) => x.cat === m.categoria); if (!i || !(Number(i.estimado) > 0)) return;
+                const a = sumaMovs(antes, v, 'Ingreso', i.cat), b = sumaMovs(despues, v, 'Ingreso', i.cat);
+                if (a < i.estimado && b >= i.estimado) { const clave = p.periodo + 'ing' + i.cat; if (!vistos[clave]) { vistos[clave] = 1; out.push('🟢 Ya recibiste lo estimado de «' + i.cat + '» (' + nom + '): ' + dinero(b) + ' de ' + dinero(i.estimado) + '.'); } }
+              }
+            });
+          });
+          return out;
+        };
+        const nuevoIdPres = () => Date.now() + Math.floor(Math.random() * 1000);
+        const MontoPres = ({ valor, onCambio, placeholder, dataTest }) => {
+          const [txt, setTxt] = useState(valor ? formatearInputEnVivo(String(valor)) : '');
+          return <CampoMonto dataTest={dataTest} inputMode="decimal" placeholder={placeholder || '0'} value={txt} onValor={(t) => { setTxt(t); onCambio(obtenerNumeroLimpio(t)); }} className="w-full bg-[#0D211A] border border-emerald-900/50 rounded-xl px-3 py-2 text-sm text-white text-right" />;
+        };
+        const BarraPres = ({ pct }) => (<div className="h-2 rounded-full bg-[#0D211A] overflow-hidden"><div style={{ width: Math.min(100, Math.max(0, pct)) + '%', background: colorPct(pct) }} className="h-2 rounded-full"></div></div>);
+        const PresupuestoVista = ({ presupuestos, setPresupuestos, movimientos, simbolo, categoriasGasto, categoriasIngreso, setCatsPropias, gratis, pedirOro, notificar, onCerrar }) => {
+          const [periodo, setPeriodo] = useState((presupuestos[0] && presupuestos[0].periodo) || 'mensual');
+          const [abierto, setAbierto] = useState({});
+          const [nuevoR, setNuevoR] = useState('');
+          const [nuevoI, setNuevoI] = useState('');
+          const [nuevoS, setNuevoS] = useState({});
+          const money = (n) => formatoCOP(n, simbolo);
+          const p = presupuestos.find((x) => x.periodo === periodo) || null;
+          const ex = p ? ejecucionPres(p, movimientos) : null;
+          const cambiar = (fn) => setPresupuestos((prev) => prev.map((x) => x.periodo === periodo ? fn(x) : x));
+          const elegirPeriodo = (k) => { if (gratis && k !== 'mensual') { pedirOro('MIA Gratis permite un presupuesto mensual.'); return; } setPeriodo(k); };
+          const crear = () => {
+            const eg = (gratis ? CATEGORIAS_GASTO_BASE.slice(0, 1).concat(['Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud']) : ['Alimentación', 'Transporte', 'Servicios / Hogar', 'Ocio / Salidas', 'Salud', 'Educación', 'Viajes']);
+            const nuevo = { id: nuevoIdPres(), periodo, ingresos: ['Salario / Nómina', 'Ventas / Negocio'].map((c) => ({ id: nuevoIdPres() + Math.random(), cat: c, estimado: 0 })), egresos: eg.map((c) => ({ id: nuevoIdPres() + Math.random(), cat: c, tope: 0, subs: [] })) };
+            setPresupuestos((prev) => prev.concat([nuevo]));
+          };
+          const asegurarCategoria = (tipo, nombre) => {
+            const base = tipo === 'Gasto' ? categoriasGasto : categoriasIngreso;
+            const ya = base.find((x) => x.toLowerCase() === nombre.toLowerCase());
+            if (ya) return ya;
+            setCatsPropias((q) => ({ ...q, [tipo]: (q[tipo] || []).concat([nombre]) }));
+            return nombre;
+          };
+          const limpiaNombre = (t) => String(t || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+          const agregarRubro = () => {
+            const n = limpiaNombre(nuevoR); if (!n) return;
+            if (gratis && p.egresos.length >= LIM_PRES_GRATIS_RUBROS) { pedirOro('MIA Gratis permite hasta ' + LIM_PRES_GRATIS_RUBROS + ' rubros de egreso.'); return; }
+            const cat = asegurarCategoria('Gasto', n);
+            if (p.egresos.some((r) => r.cat === cat)) { notificar('Ya existe', 'Ese rubro ya está en tu presupuesto.'); return; }
+            cambiar((x) => ({ ...x, egresos: x.egresos.concat([{ id: nuevoIdPres(), cat, tope: 0, subs: [] }]) })); setNuevoR('');
+          };
+          const agregarIngreso = () => {
+            const n = limpiaNombre(nuevoI); if (!n) return;
+            if (gratis && p.ingresos.length >= LIM_PRES_GRATIS_RUBROS) { pedirOro('MIA Gratis permite hasta ' + LIM_PRES_GRATIS_RUBROS + ' conceptos de ingreso.'); return; }
+            const cat = asegurarCategoria('Ingreso', n);
+            if (p.ingresos.some((i) => i.cat === cat)) { notificar('Ya existe', 'Ese concepto ya está en tu presupuesto.'); return; }
+            cambiar((x) => ({ ...x, ingresos: x.ingresos.concat([{ id: nuevoIdPres(), cat, estimado: 0 }]) })); setNuevoI('');
+          };
+          const agregarSub = (rid) => {
+            if (gratis) { pedirOro('Los subrubros (por ejemplo Educación › pensión, transporte) son de MIA Oro.'); return; }
+            const n = limpiaNombre(nuevoS[rid]); if (!n) return;
+            cambiar((x) => ({ ...x, egresos: x.egresos.map((r) => r.id === rid ? (((r.subs || []).some((z) => z.nombre.toLowerCase() === n.toLowerCase())) ? r : { ...r, subs: (r.subs || []).concat([{ id: nuevoIdPres(), nombre: n, tope: 0 }]) }) : r) }));
+            setNuevoS((q) => ({ ...q, [rid]: '' }));
+          };
+          const campo = 'bg-[#0D211A] border border-emerald-900/50 rounded-xl px-3 py-2 text-sm text-white';
+          return (
+            <div data-test="presupuesto" className="fixed inset-0 z-[60] bg-[#0D211A] overflow-y-auto">
+              <div className="max-w-md mx-auto p-4 pb-24">
+                <div className="flex items-center justify-between mb-3">
+                  <button data-test="pres-volver" onClick={onCerrar} className="text-emerald-300 font-bold text-sm">‹ Volver</button>
+                  <h2 className="text-lg font-extrabold text-[#D4AF37]">📊 Presupuesto</h2>
+                  <span className="w-12"></span>
+                </div>
+                <p className="text-xs text-slate-300 mb-3">Planea cuánto vas a recibir y cuánto máximo gastar. MIA va sumando tus movimientos y te avisa; nunca te bloquea.</p>
+                <div className="flex gap-1.5 mb-3">
+                  {PERIODOS_PRES.map((x) => (
+                    <button key={x[0]} data-test={'pres-periodo-' + x[0]} onClick={() => elegirPeriodo(x[0])} className={'flex-1 text-[11px] font-bold py-2 rounded-xl border ' + (periodo === x[0] ? 'bg-[#D4AF37] text-[#0D211A] border-[#D4AF37]' : 'bg-[#112A20] text-emerald-200 border-emerald-900/50')}>
+                      {x[1]}{gratis && x[0] !== 'mensual' ? ' 🔒' : (presupuestos.some((q) => q.periodo === x[0]) ? ' •' : '')}
+                    </button>
+                  ))}
+                </div>
+                {!p && (
+                  <div className="bg-[#16382D] rounded-2xl p-4 text-center border border-emerald-900/40">
+                    <p className="text-sm text-slate-200 mb-3">Aún no tienes presupuesto {PERIODOS_PRES.find((x) => x[0] === periodo)[1].toLowerCase()}.</p>
+                    <button data-test="pres-crear" onClick={crear} className="bg-[#10B981] text-[#0D211A] font-extrabold px-5 py-2.5 rounded-xl text-sm">Crear presupuesto {PERIODOS_PRES.find((x) => x[0] === periodo)[1].toLowerCase()}</button>
+                    <p className="text-[11px] text-slate-400 mt-2">Viene con rubros básicos que puedes cambiar y ampliar.</p>
+                  </div>
+                )}
+                {p && ex && (
+                  <div className="space-y-4">
+                    <div data-test="pres-resumen" className="bg-[#16382D] rounded-2xl p-4 border border-[#D4AF37]/30">
+                      <p className="text-[11px] text-emerald-300 font-bold mb-2">{etiquetaVentana(ex.v)}</p>
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div><p className="text-slate-400">Ingresos estimados</p><p className="text-base font-extrabold text-emerald-300">{money(ex.totIng)}</p><p className="text-slate-400">Recibido: {money(ex.totRec)}</p></div>
+                        <div><p className="text-slate-400">Tope de egresos</p><p className="text-base font-extrabold text-amber-300">{money(ex.totTope)}</p><p className="text-slate-400">Gastado: {money(ex.totGas)}</p></div>
+                      </div>
+                      {ex.totTope > 0 && <div className="mt-2"><BarraPres pct={ex.totGas / ex.totTope * 100} /><p className="text-[11px] text-slate-300 mt-1">Has usado el {Math.round(ex.totGas / ex.totTope * 100)} % de tus topes.</p></div>}
+                      <p className="text-[11px] text-slate-300 mt-2">Si cumples tus topes, te quedan <b className={ex.totIng - ex.totTope >= 0 ? 'text-emerald-300' : 'text-red-300'}>{money(ex.totIng - ex.totTope)}</b>.</p>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-extrabold text-emerald-300 mb-2">💰 Ingresos que esperas recibir</h3>
+                      <div className="space-y-2">
+                        {ex.ingresos.map((z) => {
+                          const pct = z.i.estimado > 0 ? z.recibido / z.i.estimado * 100 : 0;
+                          return (
+                            <div key={z.i.id} data-test="pres-ingreso" className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/40">
+                              <div className="flex items-center justify-between gap-2 mb-1.5"><span className="text-sm font-bold text-white">{z.i.cat}</span><button aria-label="Quitar" onClick={() => { if (window.confirm('¿Quitar «' + z.i.cat + '» del presupuesto?')) cambiar((x) => ({ ...x, ingresos: x.ingresos.filter((q) => q.id !== z.i.id) })); }} className="text-slate-400 text-xs px-1">✕</button></div>
+                              <div className="flex items-center gap-2"><span className="text-[11px] text-slate-400 shrink-0">Estimado</span><div className="flex-1"><MontoPres dataTest="pres-estimado" valor={z.i.estimado} onCambio={(n) => cambiar((x) => ({ ...x, ingresos: x.ingresos.map((q) => q.id === z.i.id ? { ...q, estimado: n } : q) }))} /></div></div>
+                              {z.i.estimado > 0 && <div className="mt-1.5"><BarraPres pct={pct} /><p className="text-[11px] text-slate-300 mt-1">Recibido {money(z.recibido)} · {Math.round(pct)} %</p></div>}
+                            </div>
+                          );
+                        })}
+                        <div className="flex gap-2"><input data-test="pres-nuevo-ingreso" value={nuevoI} onChange={(e) => setNuevoI(e.target.value)} placeholder="+ Otro concepto de ingreso" className={campo + ' flex-1'} /><button data-test="pres-add-ingreso" onClick={agregarIngreso} className="bg-[#10B981] text-[#0D211A] font-extrabold px-4 rounded-xl text-sm">Agregar</button></div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-extrabold text-amber-300 mb-2">🧾 Egresos: tope máximo por rubro</h3>
+                      <div className="space-y-2">
+                        {ex.egresos.map((z) => {
+                          const pct = z.tope > 0 ? z.gastado / z.tope * 100 : 0;
+                          const abre = !!abierto[z.r.id];
+                          return (
+                            <div key={z.r.id} data-test="pres-egreso" className="bg-[#112A20] rounded-2xl p-3 border border-emerald-900/40">
+                              <div className="flex items-center justify-between gap-2 mb-1.5"><span className="text-sm font-bold text-white">{z.r.cat}</span><button aria-label="Quitar" onClick={() => { if (window.confirm('¿Quitar «' + z.r.cat + '» del presupuesto? Tus movimientos no se borran.')) cambiar((x) => ({ ...x, egresos: x.egresos.filter((q) => q.id !== z.r.id) })); }} className="text-slate-400 text-xs px-1">✕</button></div>
+                              <div className="flex items-center gap-2"><span className="text-[11px] text-slate-400 shrink-0">Tope</span><div className="flex-1"><MontoPres dataTest="pres-tope" placeholder={z.tope > 0 && !(z.r.tope > 0) ? formatearInputEnVivo(String(z.tope)) + ' (suma de subrubros)' : '0'} valor={z.r.tope} onCambio={(n) => cambiar((x) => ({ ...x, egresos: x.egresos.map((q) => q.id === z.r.id ? { ...q, tope: n } : q) }))} /></div></div>
+                              {z.tope > 0 && <div className="mt-1.5"><BarraPres pct={pct} /><p data-test="pres-gastado" className="text-[11px] mt-1" style={{ color: colorPct(pct) }}>Gastado {money(z.gastado)} de {money(z.tope)} · {Math.round(pct)} %{pct >= 100 ? ' · te pasaste ' + money(z.gastado - z.tope) : ''}</p></div>}
+                              {z.tope === 0 && z.gastado > 0 && <p className="text-[11px] text-slate-400 mt-1">Gastado {money(z.gastado)} (sin tope).</p>}
+                              <button data-test="pres-subs" onClick={() => setAbierto((q) => ({ ...q, [z.r.id]: !abre }))} className="text-[11px] font-bold text-[#D4AF37] mt-2">{abre ? '▾' : '▸'} Subrubros{(z.r.subs || []).length ? ' (' + z.r.subs.length + ')' : ''}{gratis ? ' 🥇' : ''}</button>
+                              {abre && (
+                                <div className="mt-2 pl-2 border-l-2 border-[#D4AF37]/40 space-y-2">
+                                  {z.subs.map((q) => {
+                                    const ps = q.x.tope > 0 ? q.gastado / q.x.tope * 100 : 0;
+                                    return (
+                                      <div key={q.x.id} data-test="pres-sub">
+                                        <div className="flex items-center justify-between"><span className="text-xs font-semibold text-emerald-200">{q.x.nombre}</span><button aria-label="Quitar" onClick={() => cambiar((x) => ({ ...x, egresos: x.egresos.map((r) => r.id === z.r.id ? { ...r, subs: r.subs.filter((w) => w.id !== q.x.id) } : r) }))} className="text-slate-400 text-xs px-1">✕</button></div>
+                                        <div className="flex items-center gap-2 mt-1"><span className="text-[11px] text-slate-400 shrink-0">Tope</span><div className="flex-1"><MontoPres dataTest="pres-sub-tope" valor={q.x.tope} onCambio={(n) => cambiar((x) => ({ ...x, egresos: x.egresos.map((r) => r.id === z.r.id ? { ...r, subs: r.subs.map((w) => w.id === q.x.id ? { ...w, tope: n } : w) } : r) }))} /></div></div>
+                                        {q.x.tope > 0 && <div className="mt-1"><BarraPres pct={ps} /><p className="text-[11px] mt-0.5" style={{ color: colorPct(ps) }}>Gastado {money(q.gastado)} · {Math.round(ps)} %</p></div>}
+                                      </div>
+                                    );
+                                  })}
+                                  {z.subs.length > 0 && z.sinSub > 0 && <p className="text-[11px] text-slate-400">Sin subrubro: {money(z.sinSub)}</p>}
+                                  <div className="flex gap-2"><input data-test="pres-nuevo-sub" value={nuevoS[z.r.id] || ''} onChange={(e) => setNuevoS((q) => ({ ...q, [z.r.id]: e.target.value }))} placeholder="Ej. pensión, merienda…" className={campo + ' flex-1 !py-1.5 text-xs'} /><button data-test="pres-add-sub" onClick={() => agregarSub(z.r.id)} className="bg-[#10B981] text-[#0D211A] font-extrabold px-3 rounded-xl text-xs">Agregar</button></div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        <div className="flex gap-2"><input data-test="pres-nuevo-rubro" value={nuevoR} onChange={(e) => setNuevoR(e.target.value)} placeholder="+ Otro rubro (ej. Mascotas)" className={campo + ' flex-1'} /><button data-test="pres-add-rubro" onClick={agregarRubro} className="bg-[#10B981] text-[#0D211A] font-extrabold px-4 rounded-xl text-sm">Agregar</button></div>
+                        <p className="text-[10px] text-slate-500">Cada rubro es una categoría de Ing/Gas: si escribes uno nuevo, también quedará disponible al registrar tus gastos.</p>
+                      </div>
+                    </div>
+                    <button data-test="pres-borrar" onClick={() => { if (window.confirm('¿Eliminar tu presupuesto ' + PERIODOS_PRES.find((x) => x[0] === periodo)[1].toLowerCase() + '? Tus movimientos no se borran.')) setPresupuestos((prev) => prev.filter((x) => x.periodo !== periodo)); }} className="w-full text-xs font-bold text-red-300 border border-red-500/40 rounded-xl py-2">Eliminar este presupuesto</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        };
+
         const TIPOS_OPINION = [['sugerencia', '💡 Sugerencia'], ['problema', '🛠 Algo no funciona'], ['felicitacion', '🎉 Me gusta']];
         const OpinionModal = ({ token, plan, onCerrar, notificar }) => {
           const [est, setEst] = useState(0);
@@ -3036,6 +3250,10 @@
           const [multiSub, setMultiSub] = useState(null); // null | 'juegos' | 'indicadores' | 'vehiculo'
           const [vehiculos, setVehiculosRaw] = useState([]);
           const [cumples, setCumples] = useState([]);
+          const [presupuestos, setPresupuestos] = useState([]);
+          const [verPresupuesto, setVerPresupuesto] = useState(false);
+          const [subSel, setSubSel] = useState('');
+          const prevMovsRef = useRef(null);
           const [cumpleSel, setCumpleSel] = useState(null);
           const [bienes, setBienesRaw] = useState([]);
           const [papelera, setPapeleraRaw] = useState([]);
@@ -3206,6 +3424,7 @@
             setTerceros(d.terceros || []);
             setVehiculos(d.vehiculos || []);
             setCumples(d.cumples || []);
+            setPresupuestos(d.presupuestos || []);
             setBienes(d.bienes || []);
             setPapelera(d.papelera || []);
             setCajaFuerte(d.cajaFuerte || null);
@@ -3273,6 +3492,7 @@
                   setTerceros(cloudData.terceros || []);
                   setVehiculos(cloudData.vehiculos || []);
                   setCumples(cloudData.cumples || []);
+                  setPresupuestos(cloudData.presupuestos || []);
                   setBienes(cloudData.bienes || []);
                   setPapelera(cloudData.papelera || []);
                   setCajaFuerte(cloudData.cajaFuerte || null);
@@ -3293,6 +3513,17 @@
             }
           }, [sesion]);
 
+          // Avisos del presupuesto: al registrar aquí un gasto o ingreso nuevo, revisa si llegó al 80 % o al 100 %
+          useEffect(() => {
+            const prev = prevMovsRef.current; prevMovsRef.current = movimientos;
+            if (!datosCargados || !prev || prev === movimientos || !presupuestos.length) return;
+            const ids = new Set(prev.map((m) => String(m.id)));
+            const nuevos = movimientos.filter((m) => !ids.has(String(m.id)) && Number(m.id) >= desdeRef.current && !m.transferencia);
+            if (!nuevos.length) return;
+            const msgs = avisosPresupuesto(presupuestos, prev, movimientos, nuevos, simboloMoneda);
+            if (msgs.length) setTimeout(() => notificar('📊 Presupuesto', msgs.join('\n\n')), 350);
+          }, [movimientos]);
+
           const aplicarNubeMezclada = (nube, local) => {
             // Adopta lo de la nube y conserva solo lo creado aquí después de cargar (por id) que la nube aún no tiene.
             const nuevos = (cl, ll) => (ll || []).filter((x) => x && !(cl || []).some((y) => String(y.id) === String(x.id)) && Number(x.id) >= desdeRef.current);
@@ -3303,6 +3534,7 @@
             setTerceros((nube.terceros || []).concat(nuevos(nube.terceros, local.terceros)));
             setVehiculos(nube.vehiculos || []);
             setCumples((nube.cumples || []).concat(nuevos(nube.cumples, local.cumples)));
+            setPresupuestos(nube.presupuestos || []);
             setBienes(nube.bienes || []);
             setPapelera(nube.papelera || []);
             setCajaFuerte(nube.cajaFuerte || null);
@@ -3353,7 +3585,7 @@
             if (sesion && sesion.access_token && datosCargados && !lecturaRef.current) {
               const payload = {
                 correo: sesion.user?.email || emailInput,
-                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
+                cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, presupuestos, nombre: nombreUsuario, nombreOmitido, foto: fotoUsuario, moneda: monedaSeleccionada, idioma: idiomaSeleccionado
               };
               ultimoPayloadRef.current = payload;
               const t0 = Date.now();
@@ -3362,7 +3594,7 @@
               guardarCache(sesion.user_id, { v: versionNubeRef.current, t: desdeRef.current, pend: true, data: payload });
               cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => intentarGuardar(payload, t0));
             }
-          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
+          }, [cuentas, movimientos, cuentasPorCobrar, cuentasPorPagar, terceros, vehiculos, bienes, papelera, cajaFuerte, catsPropias, cumples, presupuestos, nombreUsuario, nombreOmitido, fotoUsuario, monedaSeleccionada, idiomaSeleccionado, datosCargados, sesion]);
 
           useEffect(() => {
             const alVolver = () => { if (document.visibilityState === 'visible') { cadenaGuardadoRef.current = cadenaGuardadoRef.current.then(() => sincronizarConNube(!pendRef.current)).then(() => reintentarPendiente()); } };
@@ -3454,7 +3686,7 @@
             setMovimientos([]);
             setCuentasPorCobrar([]);
             setCuentasPorPagar([]);
-            setTerceros([]); setVehiculos([]); setCumples([]); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null); setCatsPropias({ Gasto: [], Ingreso: [] });
+            setTerceros([]); setVehiculos([]); setCumples([]); setPresupuestos([]); setVerPresupuesto(false); setBienes([]); setPapelera([]); setVerBienes(false); setCajaFuerte(null); setCatsPropias({ Gasto: [], Ingreso: [] });
             setNombreUsuario('');
             setFotoUsuario('');
             setModalFoto(false);
@@ -3518,7 +3750,7 @@
           const limpiarFormMov = () => {
             setConcepto(''); setValorDisplay(''); setTerceroCC(''); setTerceroNombre(''); setBuscaTercero(''); setBuscaAbierta(false); setModoTercero(null);
             setResumenLectura(null); setTextoPegado(''); setMostrarPegar(false); setMovCapital(''); setMovInteres(''); setMovPasivoId(''); setMovTotalMsg(0);
-            setFacturaPend(null); setFechaMovimiento(fechaHoy());
+            setFacturaPend(null); setFechaMovimiento(fechaHoy()); setSubSel('');
             setCategoriaSeleccionada((tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso)[0]);
           };
           const planFact = acceso ? (acceso.tipo === 'vencida' ? 'gratis' : acceso.tipo) : 'completo';
@@ -4056,7 +4288,7 @@
               return;
             }
             const conFactura = !!facturaPend;
-            setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov, ...(conFactura ? { factura: facturaPend } : {}) }, ...prev]);
+            setMovimientos((prev) => [{ id: Date.now(), cuentaId: cuentaSeleccionada, categoria: categoriaSeleccionada, concepto: concepto.trim(), valor: num, tipo: tipoMovimiento, fecha: fechaMov, ...(subSel && tipoMovimiento === 'Gasto' ? { sub: subSel } : {}), ...(conFactura ? { factura: facturaPend } : {}) }, ...prev]);
             if (facturaPend && !conFactura) borrarFacturaNube(tokenFact, facturaPend.path);
             setFacturaPend(null); setTimeout(recargarFacturas, 400);
             avisarGuardado('¡Registrado!', `${tipoMovimiento} guardado con éxito.`);
@@ -4558,10 +4790,22 @@
                 </div>
               </div>
 
+              {verPresupuesto && <PresupuestoVista presupuestos={presupuestos} setPresupuestos={setPresupuestos} movimientos={movimientos} simbolo={simboloMoneda} categoriasGasto={categoriasGasto} categoriasIngreso={categoriasIngreso} setCatsPropias={setCatsPropias} gratis={gratis} pedirOro={pedirOro} notificar={notificar} onCerrar={() => setVerPresupuesto(false)} />}
               {verOpinion && sesion && <OpinionModal token={sesion.access_token} plan={acceso && acceso.tipo} notificar={notificar} onCerrar={() => setVerOpinion(false)} />}
               <AvisosDoc avisos={avisosDoc} onListo={cerrarAvisoDoc} onManana={mananaAvisoDoc} />
               <AvisosCumple avisos={avisosCumple} onListo={cerrarAvisoCumple} onFelicitar={felicitarCumple} />
               <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
+              {(tab === 'inicio' || tab === 'movs') && (() => {
+                const pp = presupuestos.find((x) => x.periodo === 'mensual') || presupuestos[0];
+                const ee = pp ? ejecucionPres(pp, movimientos) : null;
+                const pc = ee && ee.totTope > 0 ? Math.round(ee.totGas / ee.totTope * 100) : null;
+                return (
+                  <button data-test="btn-presupuesto" onClick={() => setVerPresupuesto(true)} className="w-full text-left bg-[#16382D] border-b border-[#D4AF37]/20 px-5 py-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#D4AF37]">📊 Presupuesto{pp ? ' ' + PERIODOS_PRES.find((x) => x[0] === pp.periodo)[1].toLowerCase() : ''}</span>
+                    <span className="text-[11px] text-slate-300 truncate">{pc !== null ? 'Has usado el ' + pc + ' % de tus topes' : (pp ? 'Define tus topes' : 'Planea tus ingresos y egresos')} ›</span>
+                  </button>
+                );
+              })()}
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
                   <div>
@@ -4719,11 +4963,25 @@
 
                       <div>
                         <label className="text-xs font-semibold text-emerald-300 block mb-1">{t.rubro}</label>
-                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; if (v === '__nueva__') { const nc = crearCategoria(tipoMovimiento); if (nc) setCategoriaSeleccionada(nc); return; } setCategoriaSeleccionada(v); setMovPasivoId(''); setMovTotalMsg(0); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
+                        <select data-test="categoria" value={categoriaSeleccionada} onChange={(e) => { const v = e.target.value; if (v === '__nueva__') { const nc = crearCategoria(tipoMovimiento); if (nc) setCategoriaSeleccionada(nc); setSubSel(''); return; } setCategoriaSeleccionada(v); setSubSel(''); setMovPasivoId(''); setMovTotalMsg(0); if (CAT_DEUDA.includes(v) && tipoMovimiento === 'Gasto') { const cs = cuentas.find((c) => String(c.id) === String(cuentaSeleccionada)); if (!cs || esPasivo(cs)) { const o = cuentas.find((c) => !c.archivada && !esPasivo(c)); if (o) setCuentaSeleccionada(o.id); } } }} className="w-full bg-[#0D211A] text-slate-100 rounded-2xl p-3 border border-emerald-900/40 text-sm outline-none font-medium focus:ring-2 focus:ring-emerald-500/20">
                           {(tipoMovimiento === 'Gasto' ? categoriasGasto : categoriasIngreso).filter((cat) => !(gratis && CAT_DEUDA.includes(cat))).map((cat) => (<option key={cat} value={cat}>{cat}</option>))}
                           <option value="__nueva__">➕ Crear categoría…</option>
                         </select>
                       </div>
+
+                      {tipoMovimiento === 'Gasto' && (() => {
+                        const rr = presupuestos.map((pp) => (pp.egresos || []).find((r) => r.cat === categoriaSeleccionada && (r.subs || []).length)).find(Boolean);
+                        if (!rr) return null;
+                        return (
+                          <div>
+                            <label className="text-xs font-semibold text-emerald-300 block mb-1">Subrubro del presupuesto (opcional)</label>
+                            <select data-test="subrubro" value={subSel} onChange={(e) => setSubSel(e.target.value)} className="w-full bg-[#0D211A] border border-emerald-900/50 rounded-2xl px-4 py-3 text-white">
+                              <option value="">— Sin subrubro —</option>
+                              {rr.subs.map((x) => (<option key={x.id} value={x.nombre}>{x.nombre}</option>))}
+                            </select>
+                          </div>
+                        );
+                      })()}
 
                       {((tipoMovimiento === 'Ingreso' && (categoriaSeleccionada === 'Abono de Terceros' || categoriaSeleccionada === 'Préstamo de Terceros')) ||
                         (tipoMovimiento === 'Gasto' && (categoriaSeleccionada === 'Préstamos a Clientes' || categoriaSeleccionada === 'Pago a Terceros'))) && (
