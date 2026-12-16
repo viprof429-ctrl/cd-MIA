@@ -2734,6 +2734,102 @@
             </div>
           );
         };
+        const PLANTILLAS_MSG = [
+          ['Bienvenida', '¡Te damos la bienvenida a MIA!', 'Hola 👋\n\nGracias por usar MIA – Mi Inteligencia de Ahorro. Aquí puedes registrar tus ingresos y gastos, controlar tus cuentas y tarjetas y ver en qué se va tu dinero.\n\nTe recomiendo empezar por crear tus cuentas y registrar tus primeros movimientos. Si tienes dudas, responde este correo y con gusto te ayudo.\n\nÁlvaro – MIA'],
+          ['Novedades', 'Novedades en MIA', 'Hola 👋\n\nMIA se actualizó con cosas nuevas:\n\n🎂 Cumpleaños: en Multimedia puedes guardar cumpleaños, recibir recordatorios y enviar mensajes listos.\n📴 Sin internet: MIA sigue funcionando y sincroniza sola cuando vuelve la conexión.\n🧮 Calculadora: puedes sumar y restar directamente en los campos de dinero.\n💬 Opinión: cuéntanos qué piensas de MIA desde el botón Opinión.\n\nTus datos están a salvo con cada actualización.\n\nÁlvaro – MIA'],
+          ['Prueba por vencer', 'Tu prueba de MIA está por terminar', 'Hola 👋\n\nTu prueba gratis de MIA está por terminar. Para seguir usando todas las funciones de MIA Oro, puedes obtener tu acceso aquí: https://ventasmia.ingetef.com\n\nSi la dejas, podrás seguir con MIA Gratis, con algunas limitaciones. Tus datos no se pierden.\n\nÁlvaro – MIA'],
+        ];
+        function CorreosAdmin({ token }) {
+          const [lista, setLista] = useState(null);
+          const [hist, setHist] = useState(null);
+          const [error, setError] = useState('');
+          const [para, setPara] = useState('todos');
+          const [uno, setUno] = useState('');
+          const [asunto, setAsunto] = useState('');
+          const [mensaje, setMensaje] = useState('');
+          const [ocupado, setOcupado] = useState(false);
+          const [msg, setMsg] = useState('');
+          const cargar = async () => {
+            const a = await supabaseApi.rpc('admin_listar_usuarios', token, {});
+            const b = await supabaseApi.rpc('admin_listar_correos', token, {});
+            if (a.error || b.error) { setError(a.error || b.error); return; }
+            setError(''); setLista(a.data || []); setHist(b.data || { enviados: [], bienvenidas: [], bajas: [] });
+          };
+          useEffect(() => { cargar(); }, [token]);
+          const llamar = async (cuerpo) => {
+            try {
+              const r = await fetch(`${SUPABASE_URL}/functions/v1/enviar-correos`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify(cuerpo) });
+              return await r.json();
+            } catch (e) { return { ok: false, motivo: 'sin_conexion' }; }
+          };
+          const motivos = { correo_no_configurado: 'Falta configurar Brevo en Supabase.', sin_destinatarios: 'No hay destinatarios.', maximo_100: 'Máximo 100 por envío.', faltan_datos: 'Falta el asunto o el mensaje.', no_autorizado: 'Sin permiso.', sin_conexion: 'Sin conexión.' };
+          const enviar = async (cuerpo, confirmar) => {
+            if (confirmar && !window.confirm(confirmar)) return;
+            setOcupado(true); setMsg('');
+            const r = await llamar(cuerpo);
+            setOcupado(false);
+            if (!r.ok) { setMsg('⚠️ ' + (motivos[r.motivo] || 'No se pudo enviar (' + (r.motivo || 'error') + ')')); return; }
+            setMsg('✅ Enviados: ' + r.enviados + (r.omitidos ? ' · omitidos por baja: ' + r.omitidos : '') + (r.fallidos && r.fallidos.length ? ' · fallaron: ' + r.fallidos.join(', ') : ''));
+            await cargar();
+          };
+          if (error) return <div className="bg-red-950/40 border border-red-800/50 rounded-2xl p-3 text-xs text-red-200">No se pudo cargar el panel de correos ({error}).</div>;
+          if (!lista || !hist) return <p className="text-xs text-slate-400">Cargando correos…</p>;
+          const bajas = new Set(hist.bajas || []);
+          const bien = new Set(hist.bienvenidas || []);
+          const unaSemana = Date.now() - 7 * 86400000;
+          const nuevos = lista.filter((u) => u.registrado && u.registro && new Date(u.registro).getTime() > unaSemana && !bien.has(u.correo));
+          const grupos = {
+            todos: (u) => u.registrado,
+            compradores: (u) => u.plan === 'comprador',
+            prueba: (u) => u.plan === 'prueba',
+            gratis: (u) => u.registrado && (u.plan === 'vencida' || u.plan === 'sin_acceso'),
+          };
+          const destinatarios = para === 'uno' ? (/^\S+@\S+\.\S+$/.test(uno.trim()) ? [uno.trim().toLowerCase()] : []) : lista.filter(grupos[para]).map((u) => u.correo);
+          const sinBaja = destinatarios.filter((c) => !bajas.has(c));
+          const fmt = (f) => new Date(f).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+          const TXT_BIENVENIDA = PLANTILLAS_MSG[0];
+          return (
+            <div data-test="admin-correos" className="space-y-3">
+              <h4 className="text-sm font-extrabold text-[#D4AF37]">✉️ Correos a usuarios</h4>
+              {nuevos.length > 0 && (
+                <div data-test="correos-nuevos" className="bg-[#112A20] border border-[#D4AF37]/40 rounded-2xl p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-[#D4AF37]">🆕 {nuevos.length} usuario{nuevos.length > 1 ? 's' : ''} nuevo{nuevos.length > 1 ? 's' : ''} esta semana sin bienvenida</p>
+                  {nuevos.map((u) => (
+                    <div key={u.correo} className="flex items-center justify-between gap-2 text-[11px] text-slate-200">
+                      <span className="truncate">{u.correo}</span>
+                      <button disabled={ocupado} data-test="enviar-bienvenida" onClick={() => enviar({ tipo: 'bienvenida', para: [u.correo], asunto: TXT_BIENVENIDA[1], mensaje: TXT_BIENVENIDA[2] })} className="shrink-0 bg-[#10B981] disabled:opacity-40 text-[#0D211A] font-extrabold px-2.5 py-1 rounded-lg">Enviar bienvenida</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="bg-[#0D211A] border border-emerald-900/40 rounded-2xl p-3 space-y-2">
+                <div className="flex gap-1 flex-wrap">{PLANTILLAS_MSG.map((p) => (<button key={p[0]} onClick={() => { setAsunto(p[1]); setMensaje(p[2]); }} className="text-[10px] font-bold px-2 py-1 rounded-lg border border-[#D4AF37]/50 text-[#D4AF37]">{p[0]}</button>))}</div>
+                <select data-test="correos-para" value={para} onChange={(e) => setPara(e.target.value)} className="w-full bg-[#112A20] border border-emerald-900/50 rounded-xl px-3 py-2 text-xs text-white">
+                  <option value="todos">Todos los usuarios registrados</option>
+                  <option value="compradores">Solo compradores (MIA Oro)</option>
+                  <option value="prueba">Solo en prueba de 15 días</option>
+                  <option value="gratis">Solo MIA Gratis / prueba vencida</option>
+                  <option value="uno">Una persona…</option>
+                </select>
+                {para === 'uno' && <input data-test="correos-uno" value={uno} onChange={(e) => setUno(e.target.value)} placeholder="correo@ejemplo.com" className="w-full bg-[#112A20] border border-emerald-900/50 rounded-xl px-3 py-2 text-xs text-white" />}
+                <input data-test="correos-asunto" value={asunto} onChange={(e) => setAsunto(e.target.value)} maxLength={150} placeholder="Asunto" className="w-full bg-[#112A20] border border-emerald-900/50 rounded-xl px-3 py-2 text-xs text-white" />
+                <textarea data-test="correos-mensaje" value={mensaje} onChange={(e) => setMensaje(e.target.value)} rows={7} maxLength={5000} placeholder="Escribe el mensaje…" className="w-full bg-[#112A20] border border-emerald-900/50 rounded-xl px-3 py-2 text-xs text-white" />
+                <p data-test="correos-conteo" className="text-[11px] text-slate-300">Se enviará a <b className="text-[#D4AF37]">{Math.min(sinBaja.length, 100)}</b> persona{sinBaja.length === 1 ? '' : 's'}{destinatarios.length !== sinBaja.length ? ' (' + (destinatarios.length - sinBaja.length) + ' con baja, no se les envía)' : ''}{sinBaja.length > 100 ? ' · máximo 100 por envío, se envían los primeros 100' : ''}.</p>
+                <div className="flex gap-2">
+                  <button disabled={ocupado || !asunto.trim() || !mensaje.trim()} data-test="correos-prueba" onClick={() => enviar({ tipo: 'prueba', asunto, mensaje })} className="flex-1 border border-[#38BDF8]/60 disabled:opacity-40 text-[#38BDF8] font-bold py-2 rounded-xl text-[11px]">Enviarme una prueba</button>
+                  <button disabled={ocupado || !asunto.trim() || !mensaje.trim() || sinBaja.length === 0} data-test="correos-enviar" onClick={() => enviar({ tipo: 'masivo', para: sinBaja.slice(0, 100), asunto, mensaje }, '¿Enviar este correo a ' + Math.min(sinBaja.length, 100) + ' persona(s)? No se puede deshacer.')} className="flex-1 bg-[#10B981] disabled:opacity-40 text-[#0D211A] font-extrabold py-2 rounded-xl text-[11px]">{ocupado ? 'Enviando…' : 'Enviar'}</button>
+                </div>
+                {msg && <p data-test="correos-msg" className="text-[11px] text-slate-100">{msg}</p>}
+                <p className="text-[10px] text-slate-500">Brevo gratis permite 300 correos al día. Los mensajes masivos llevan enlace para darse de baja.</p>
+              </div>
+              <details className="bg-[#0D211A] border border-emerald-900/40 rounded-2xl p-3">
+                <summary className="text-[11px] font-bold text-emerald-300 cursor-pointer">Últimos envíos ({(hist.enviados || []).length})</summary>
+                <div className="mt-2 space-y-1">{(hist.enviados || []).slice(0, 30).map((e, i) => (<p key={i} className="text-[10px] text-slate-300 truncate">{fmt(e.creado)} · {e.tipo} · {e.destino} · {e.asunto}</p>))}{(hist.enviados || []).length === 0 && <p className="text-[10px] text-slate-500">Aún no se ha enviado nada.</p>}</div>
+              </details>
+            </div>
+          );
+        }
+
         const AdminOpiniones = ({ token }) => {
           const [lista, setLista] = useState(null);
           const [error, setError] = useState('');
@@ -4993,6 +5089,9 @@
                     <AdminUsuarios token={sesion.access_token} />
 
                     <div className="border-t border-emerald-900/40 pt-3"></div>
+                    <CorreosAdmin token={sesion.access_token} />
+
+                    <div className="border-t border-emerald-900/40 pt-3"></div>
                     <AdminOpiniones token={sesion.access_token} />
 
                     <div className="border-t border-emerald-900/40 pt-3"></div>
@@ -5281,6 +5380,27 @@
     <script>if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); }); }</script>
     <script src="mia-juegos.js"></script>
     <script src="mia-ayuda.js" defer></script>
+    <script>
+      /* Enlace de baja de correos: mia.ingetef.com/?baja=<correo>&t=<firma> */
+      (function () {
+        try {
+          var p = new URLSearchParams(location.search), e = p.get('baja'), t = p.get('t');
+          if (!e || !t) return;
+          history.replaceState(null, '', location.pathname);
+          var caja = document.createElement('div');
+          caja.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif';
+          caja.innerHTML = '<div style="background:#16382D;color:#e8f5ef;border:1px solid rgba(212,175,55,.5);border-radius:22px;padding:22px;max-width:340px;width:100%;text-align:center"><div id="mia-baja-t" style="font-size:15px">Procesando tu solicitud…</div><button id="mia-baja-b" style="display:none;margin-top:14px;width:100%;background:#10B981;color:#0D211A;font-weight:800;border:0;border-radius:14px;padding:12px;font-size:15px">Continuar a MIA</button></div>';
+          document.addEventListener('DOMContentLoaded', function () {
+            document.body.appendChild(caja);
+            fetch('https://qqcaufwuxfchsqrewhed.supabase.co/functions/v1/baja-correo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ e: e, t: t }) })
+              .then(function (r) { return r.json(); })
+              .then(function (d) { document.getElementById('mia-baja-t').textContent = d && d.ok ? '✅ Listo. Ya no recibirás más mensajes de MIA por correo.' : 'No pudimos procesar el enlace. Escríbenos y te damos de baja.'; })
+              .catch(function () { document.getElementById('mia-baja-t').textContent = 'Sin conexión. Intenta de nuevo más tarde.'; })
+              .then(function () { var b = document.getElementById('mia-baja-b'); b.style.display = 'block'; b.onclick = function () { caja.remove(); }; });
+          });
+        } catch (x) {}
+      })();
+    </script>
     <script src="mia-actualizar.js" defer></script>
 </body>
 </html>
