@@ -2761,12 +2761,145 @@
           return <CampoMonto dataTest={dataTest} inputMode="decimal" placeholder={placeholder || '0'} value={txt} onValor={(t) => { setTxt(t); onCambio(obtenerNumeroLimpio(t)); }} className="w-full bg-[#0D211A] border border-emerald-900/50 rounded-xl px-3 py-2 text-sm text-white text-right" />;
         };
         const BarraPres = ({ pct }) => (<div className="h-2 rounded-full bg-[#0D211A] overflow-hidden"><div style={{ width: Math.min(100, Math.max(0, pct)) + '%', background: colorPct(pct) }} className="h-2 rounded-full"></div></div>);
+        // ===== Reportes del presupuesto: ejecución, comparativo, análisis y exportar =====
+        const diaAntesPres = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return d; };
+        const historialPres = (p, movs, n) => { const lista = []; let ref = new Date(); for (let k = 0; k < n; k++) { const e = ejecucionPres(p, movs, ref); lista.unshift(e); ref = diaAntesPres(e.v.desde); } return lista; };
+        const etiquetaCortaPres = (periodo, v) => {
+          const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+          const [y, m, d] = v.desde.split('-').map(Number);
+          if (periodo === 'mensual') return M[m - 1] + ' ' + String(y).slice(2);
+          if (periodo === 'semestral') return (m < 6 ? 'S1 ' : 'S2 ') + y;
+          return d + ' ' + M[m - 1];
+        };
+        const analisisPres = (p, movs, ex, hist) => {
+          const hoy = new Date(); const hoyISO = isoDe(hoy);
+          const total = Math.round((new Date(ex.v.hasta + 'T12:00:00') - new Date(ex.v.desde + 'T12:00:00')) / 86400000) + 1;
+          const trans = Math.min(total, Math.max(1, Math.round((new Date(hoyISO + 'T12:00:00') - new Date(ex.v.desde + 'T12:00:00')) / 86400000) + 1));
+          const proyecciones = ex.egresos.filter((z) => z.tope > 0 && z.gastado > 0 && z.gastado < z.tope).map((z) => ({ z, proy: z.gastado / trans * total })).filter((x) => x.proy > x.z.tope);
+          const pasados = ex.egresos.map((z, idx) => ({ z, veces: hist.filter((h) => h.egresos[idx] && h.egresos[idx].tope > 0 && h.egresos[idx].gastado > h.egresos[idx].tope).length })).filter((x) => x.veces > 0).sort((a, b) => b.veces - a.veces);
+          const cats = (p.egresos || []).map((r) => r.cat);
+          const mapa = {};
+          (movs || []).forEach((m) => { if (!m.transferencia && m.tipo === 'Gasto' && m.fecha >= ex.v.desde && m.fecha <= ex.v.hasta && !cats.includes(m.categoria)) mapa[m.categoria] = (mapa[m.categoria] || 0) + (Number(m.valor) || 0); });
+          const sinPresupuestar = Object.keys(mapa).map((k) => ({ cat: k, valor: mapa[k] })).sort((a, b) => b.valor - a.valor);
+          return { total, trans, proyecciones, pasados, sinPresupuestar };
+        };
+        const ReportesPres = ({ p, movimientos, simbolo, gratis, pedirOro, nombrePeriodo }) => {
+          const money = (n) => formatoCOP(n, simbolo);
+          const ex = ejecucionPres(p, movimientos);
+          const hist = historialPres(p, movimientos, 6);
+          const an = analisisPres(p, movimientos, ex, hist);
+          const ahorroReal = ex.totRec - ex.totGas, ahorroPlan = ex.totIng - ex.totTope;
+          const fila = (k, nom, plan, real, tipo, nivel) => {
+            const dif = tipo === 'egreso' ? plan - real : real - plan;
+            const pct = plan > 0 ? real / plan * 100 : 0;
+            return (
+              <div key={k} data-test="rep-fila" className={'grid grid-cols-4 gap-1 py-1.5 border-b border-emerald-900/30 text-[11px] ' + (nivel ? 'pl-3 text-slate-300' : 'text-slate-100 font-semibold')}>
+                <span className="truncate col-span-1">{nom}</span>
+                <span className="text-right">{money(plan)}</span>
+                <span className="text-right">{money(real)}</span>
+                <span className="text-right font-bold" style={{ color: plan > 0 ? (tipo === 'egreso' ? colorPct(pct) : (pct >= 100 ? '#10B981' : '#F59E0B')) : '#94A3B8' }}>{plan > 0 ? Math.round(pct) + ' %' : '—'}{plan > 0 && dif < 0 && tipo === 'egreso' ? ' ⚠' : ''}</span>
+              </div>
+            );
+          };
+          const cabecera = (a, b) => (<div className="grid grid-cols-4 gap-1 pb-1 border-b border-emerald-700/50 text-[10px] font-bold text-emerald-300"><span>Concepto</span><span className="text-right">{a}</span><span className="text-right">{b}</span><span className="text-right">% ejec.</span></div>);
+          const csv = () => {
+            const q = (x) => '"' + String(x).replace(/"/g, '""') + '"';
+            const L = ['Ejecución del presupuesto ' + nombrePeriodo + ',' + ex.v.desde + ' a ' + ex.v.hasta, '', 'INGRESOS,Estimado,Recibido,Diferencia'];
+            ex.ingresos.forEach((z) => L.push(q(z.i.cat) + ',' + (z.i.estimado || 0) + ',' + z.recibido + ',' + (z.recibido - (z.i.estimado || 0))));
+            L.push('Total ingresos,' + ex.totIng + ',' + ex.totRec + ',' + (ex.totRec - ex.totIng), '', 'EGRESOS,Tope,Gastado,Disponible');
+            ex.egresos.forEach((z) => { L.push(q(z.r.cat) + ',' + z.tope + ',' + z.gastado + ',' + (z.tope - z.gastado)); z.subs.forEach((w) => L.push(q('   ' + z.r.cat + ' › ' + w.x.nombre) + ',' + (w.x.tope || 0) + ',' + w.gastado + ',' + ((w.x.tope || 0) - w.gastado))); });
+            L.push('Total egresos,' + ex.totTope + ',' + ex.totGas + ',' + (ex.totTope - ex.totGas), '', 'Resultado del periodo (recibido - gastado),' + ahorroReal);
+            const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + L.join('\n')], { type: 'text/csv;charset=utf-8;' })); a.download = 'presupuesto_' + p.periodo + '_' + ex.v.desde + '.csv';
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          };
+          const pdf = () => {
+            const e = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+            const tr = (n, a, b, c, st) => '<tr' + (st ? ' style="' + st + '"' : '') + '><td>' + e(n) + '</td><td style="text-align:right">' + money(a) + '</td><td style="text-align:right">' + money(b) + '</td><td style="text-align:right">' + c + '</td></tr>';
+            const pc = (a, b) => a > 0 ? Math.round(b / a * 100) + ' %' : '—';
+            let filas = '<tr><th>Ingresos</th><th>Estimado</th><th>Recibido</th><th>% ejec.</th></tr>';
+            ex.ingresos.forEach((z) => { filas += tr(z.i.cat, z.i.estimado || 0, z.recibido, pc(z.i.estimado, z.recibido)); });
+            filas += tr('Total ingresos', ex.totIng, ex.totRec, pc(ex.totIng, ex.totRec), 'font-weight:bold;background:#eef5f1');
+            filas += '<tr><th>Egresos</th><th>Tope</th><th>Gastado</th><th>% ejec.</th></tr>';
+            ex.egresos.forEach((z) => { filas += tr(z.r.cat, z.tope, z.gastado, pc(z.tope, z.gastado)); z.subs.forEach((w) => { filas += tr('   › ' + w.x.nombre, w.x.tope || 0, w.gastado, pc(w.x.tope, w.gastado), 'color:#555'); }); });
+            filas += tr('Total egresos', ex.totTope, ex.totGas, pc(ex.totTope, ex.totGas), 'font-weight:bold;background:#eef5f1');
+            const html = '<html><head><meta charset="UTF-8"><title>MIA - Presupuesto</title><style>body{font-family:Arial,sans-serif;padding:20px;color:#1B4332}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#205B45;color:#fff;text-align:left}</style></head><body><h2>Ejecución del presupuesto ' + e(nombrePeriodo) + '</h2><p>' + ex.v.desde + ' a ' + ex.v.hasta + '</p><table>' + filas + '</table><p><b>Resultado del periodo (recibido − gastado): ' + money(ahorroReal) + '</b></p><p style="color:#888;font-size:11px">Generado con MIA · mia.ingetef.com</p><script>setTimeout(function(){window.print()},400)<\/script></body></html>';
+            window.open(URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' })), '_blank');
+          };
+          const bloqueOro = (titulo, que) => (<div className="bg-[#16382D] rounded-2xl p-4 border border-emerald-900/40 text-center"><p className="text-sm font-bold text-slate-100">{titulo}</p><button onClick={() => pedirOro(que)} className="mt-2 text-xs font-bold text-[#D4AF37] border border-[#D4AF37]/50 rounded-xl px-4 py-1.5">🥇 Disponible en MIA Oro</button></div>);
+          const maxH = Math.max(1, ...hist.map((h) => Math.max(h.totTope, h.totGas)));
+          return (
+            <div data-test="presupuesto-reportes" className="space-y-4">
+              <div className="bg-[#16382D] rounded-2xl p-4 border border-[#D4AF37]/30">
+                <h3 className="text-sm font-extrabold text-[#D4AF37]">📈 Ejecución del presupuesto</h3>
+                <p className="text-[11px] text-emerald-300 mb-2">{etiquetaVentana(ex.v)}</p>
+                {cabecera('Estimado', 'Recibido')}
+                {ex.ingresos.map((z) => fila('i' + z.i.id, z.i.cat, Number(z.i.estimado) || 0, z.recibido, 'ingreso'))}
+                {fila('ti', 'Total ingresos', ex.totIng, ex.totRec, 'ingreso')}
+                <div className="h-3"></div>
+                {cabecera('Tope', 'Gastado')}
+                {ex.egresos.map((z) => [fila('e' + z.r.id, z.r.cat, z.tope, z.gastado, 'egreso')].concat(z.subs.map((w) => fila('s' + w.x.id, '› ' + w.x.nombre, Number(w.x.tope) || 0, w.gastado, 'egreso', 1))))}
+                {fila('te', 'Total egresos', ex.totTope, ex.totGas, 'egreso')}
+                <div data-test="rep-resultado" className="mt-3 text-xs text-slate-200 space-y-0.5">
+                  <p>Resultado real (recibido − gastado): <b style={{ color: ahorroReal >= 0 ? '#10B981' : '#EF4444' }}>{money(ahorroReal)}</b></p>
+                  <p>Resultado planeado (estimado − topes): <b>{money(ahorroPlan)}</b></p>
+                </div>
+              </div>
+
+              {gratis ? bloqueOro('📊 Comparativo de los últimos 6 periodos', 'El comparativo por periodos es de MIA Oro.') : (
+                <div data-test="rep-comparativo" className="bg-[#16382D] rounded-2xl p-4 border border-emerald-900/40">
+                  <h3 className="text-sm font-extrabold text-[#D4AF37]">📊 Comparativo: gastado vs tope</h3>
+                  <p className="text-[10px] text-slate-400 mb-2">Últimos 6 periodos {nombrePeriodo}es, con los topes de hoy.</p>
+                  <div className="flex items-end gap-2 h-28">
+                    {hist.map((h, i) => (
+                      <div key={i} className="flex-1 flex flex-col items-center justify-end h-full">
+                        <div className="flex items-end gap-0.5 h-full w-full justify-center">
+                          <div title="Tope" style={{ height: (h.totTope / maxH * 100) + '%', background: '#475569' }} className="w-2.5 rounded-t"></div>
+                          <div title="Gastado" style={{ height: (h.totGas / maxH * 100) + '%', background: colorPct(h.totTope > 0 ? h.totGas / h.totTope * 100 : 0) }} className="w-2.5 rounded-t"></div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2 mt-1">{hist.map((h, i) => (<span key={i} className="flex-1 text-center text-[9px] text-slate-400">{etiquetaCortaPres(p.periodo, h.v)}</span>))}</div>
+                  <p className="text-[10px] text-slate-400 mt-1">Gris: tope · Color: gastado (verde, amarillo o rojo según el uso).</p>
+                  <div className="mt-2 space-y-0.5">{hist.map((h, i) => (<p key={i} className="text-[11px] text-slate-300 flex justify-between"><span>{etiquetaCortaPres(p.periodo, h.v)}</span><span>{money(h.totGas)} de {money(h.totTope)}{h.totTope > 0 ? ' · ' + Math.round(h.totGas / h.totTope * 100) + ' %' : ''}</span></p>))}</div>
+                </div>
+              )}
+
+              {gratis ? bloqueOro('🔍 Análisis y proyección', 'El análisis y la proyección del presupuesto son de MIA Oro.') : (
+                <div data-test="rep-analisis" className="bg-[#16382D] rounded-2xl p-4 border border-emerald-900/40 space-y-3">
+                  <h3 className="text-sm font-extrabold text-[#D4AF37]">🔍 Análisis</h3>
+                  <div>
+                    <p className="text-xs font-bold text-amber-300">A este ritmo (día {an.trans} de {an.total})</p>
+                    {an.proyecciones.length === 0 ? <p className="text-[11px] text-slate-300">Ningún rubro se pasaría de su tope si sigues así. 👍</p> : an.proyecciones.map((x) => (<p key={x.z.r.id} data-test="rep-proyeccion" className="text-[11px] text-slate-200">⚠️ <b>{x.z.r.cat}</b> cerraría en {money(x.proy)} (tope {money(x.z.tope)}): te pasarías {money(x.proy - x.z.tope)}.</p>))}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-amber-300">Rubros donde más te pasas</p>
+                    {an.pasados.length === 0 ? <p className="text-[11px] text-slate-300">En los últimos 6 periodos no te has pasado de ningún tope.</p> : an.pasados.slice(0, 5).map((x) => (<p key={x.z.r.id} className="text-[11px] text-slate-200">🔴 <b>{x.z.r.cat}</b>: te pasaste en {x.veces} de {hist.length} periodos.</p>))}
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-amber-300">Gastos sin presupuestar</p>
+                    {an.sinPresupuestar.length === 0 ? <p className="text-[11px] text-slate-300">Todo lo que gastaste este periodo está en tu presupuesto.</p> : an.sinPresupuestar.slice(0, 6).map((x) => (<p key={x.cat} data-test="rep-sin-pres" className="text-[11px] text-slate-200">• {x.cat}: {money(x.valor)}</p>))}
+                  </div>
+                </div>
+              )}
+
+              <div className="bg-[#16382D] rounded-2xl p-4 border border-emerald-900/40">
+                <h3 className="text-sm font-extrabold text-[#D4AF37] mb-2">⬇️ Exportar la ejecución</h3>
+                <div className="flex gap-2">
+                  <button data-test="rep-csv" onClick={() => gratis ? pedirOro('Exportar a Excel o PDF es de MIA Oro.') : csv()} className="flex-1 border border-emerald-500/50 text-emerald-300 font-bold py-2 rounded-xl text-xs">Excel (CSV){gratis ? ' 🥇' : ''}</button>
+                  <button data-test="rep-pdf" onClick={() => gratis ? pedirOro('Exportar a Excel o PDF es de MIA Oro.') : pdf()} className="flex-1 border border-emerald-500/50 text-emerald-300 font-bold py-2 rounded-xl text-xs">PDF{gratis ? ' 🥇' : ''}</button>
+                </div>
+              </div>
+            </div>
+          );
+        };
         const PresupuestoVista = ({ presupuestos, setPresupuestos, movimientos, simbolo, categoriasGasto, categoriasIngreso, setCatsPropias, gratis, pedirOro, notificar, onCerrar }) => {
           const [periodo, setPeriodo] = useState((presupuestos[0] && presupuestos[0].periodo) || 'mensual');
           const [abierto, setAbierto] = useState({});
           const [nuevoR, setNuevoR] = useState('');
           const [nuevoI, setNuevoI] = useState('');
           const [nuevoS, setNuevoS] = useState({});
+          const [vista, setVista] = useState('plan');
           const money = (n) => formatoCOP(n, simbolo);
           const p = presupuestos.find((x) => x.periodo === periodo) || null;
           const ex = p ? ejecucionPres(p, movimientos) : null;
@@ -2822,6 +2955,12 @@
                     </button>
                   ))}
                 </div>
+                {p && (
+                  <div className="flex gap-1.5 mb-3">
+                    {[['plan', '📝 Mi plan'], ['reportes', '📈 Reportes']].map((x) => (<button key={x[0]} data-test={'pres-vista-' + x[0]} onClick={() => setVista(x[0])} className={'flex-1 text-xs font-bold py-2 rounded-xl border ' + (vista === x[0] ? 'bg-emerald-600/30 text-emerald-100 border-emerald-500/60' : 'bg-transparent text-slate-300 border-emerald-900/50')}>{x[1]}</button>))}
+                  </div>
+                )}
+                {p && vista === 'reportes' && <ReportesPres p={p} movimientos={movimientos} simbolo={simbolo} gratis={gratis} pedirOro={pedirOro} nombrePeriodo={PERIODOS_PRES.find((x) => x[0] === periodo)[1].toLowerCase()} />}
                 {!p && (
                   <div className="bg-[#16382D] rounded-2xl p-4 text-center border border-emerald-900/40">
                     <p className="text-sm text-slate-200 mb-3">Aún no tienes presupuesto {PERIODOS_PRES.find((x) => x[0] === periodo)[1].toLowerCase()}.</p>
@@ -2829,7 +2968,7 @@
                     <p className="text-[11px] text-slate-400 mt-2">Viene con rubros básicos que puedes cambiar y ampliar.</p>
                   </div>
                 )}
-                {p && ex && (
+                {p && ex && vista === 'plan' && (
                   <div className="space-y-4">
                     <div data-test="pres-resumen" className="bg-[#16382D] rounded-2xl p-4 border border-[#D4AF37]/30">
                       <p className="text-[11px] text-emerald-300 font-bold mb-2">{etiquetaVentana(ex.v)}</p>
