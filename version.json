@@ -1,11 +1,10 @@
 {
-  "version": "2026-12-12.3",
-  "titulo": "Novedades en MIA",
+  "version": "2026-12-15.1",
+  "titulo": "📊 Nuevo: Presupuesto",
   "notas": [
-    "🎂 Nuevo módulo Cumpleaños en Multimedia: recordatorios, mensajes listos y agenda del celular",
-    "💬 Nuevo botón Opinión: califica MIA y envíanos tus sugerencias",
-    "📴 MIA funciona sin internet y sincroniza sola cuando vuelve la conexión",
-    "🧮 Puedes sumar y restar directamente en los campos de dinero",
+    "Planea tus ingresos y egresos por semana, quincena, mes o semestre desde la franja 📊 Presupuesto",
+    "Pon un tope por rubro (y por subrubro, como Educación › pensión) y MIA te avisa al llegar al 80 % y al 100 %",
+    "Nuevos reportes: ejecución del presupuesto, comparativo de periodos y análisis",
     "Tus datos están a salvo: no se tocan con las actualizaciones"
   ]
 }
