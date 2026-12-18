@@ -1,10 +1,8 @@
 {
-  "version": "2026-12-15.1",
-  "titulo": "📊 Nuevo: Presupuesto",
+  "version": "2026-12-18.1",
+  "titulo": "📊 Presupuesto más visible",
   "notas": [
-    "Planea tus ingresos y egresos por semana, quincena, mes o semestre desde la franja 📊 Presupuesto",
-    "Pon un tope por rubro (y por subrubro, como Educación › pensión) y MIA te avisa al llegar al 80 % y al 100 %",
-    "Nuevos reportes: ejecución del presupuesto, comparativo de periodos y análisis",
+    "El Presupuesto ahora es una tarjeta en Inicio, justo arriba de Registro de Ing/Gas, con tu avance y una barra de color",
     "Tus datos están a salvo: no se tocan con las actualizaciones"
   ]
 }
