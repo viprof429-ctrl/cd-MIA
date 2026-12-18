@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="mia-apple-touch-icon-180.png">
     <link rel="manifest" href="manifest.json">
-    <meta name="mia-version" content="2026-12-18.1">
+    <meta name="mia-version" content="2026-12-18.2">
     <meta name="theme-color" content="#0D211A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
@@ -5123,16 +5123,16 @@
                         </button>
                       );
                     })()}
-                    <button data-test="btn-asesor" onClick={() => setVerAsesor(true)} className="w-full mb-2 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 shadow-md transition active:scale-[.99] text-left">
+                    <button onClick={() => setTab('movs')} className="w-full mb-1 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
+                      <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
+                      <span className="text-[#D4AF37] font-bold">›</span>
+                    </button>
+                    <button data-test="btn-asesor" onClick={() => setVerAsesor(true)} className="w-full mt-2 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 shadow-md transition active:scale-[.99] text-left">
                       <span className="flex items-center justify-between">
                         <span className="flex items-center gap-3"><span className="text-xl">🛒</span><span className="text-sm font-bold text-slate-100">Asesor de compras</span></span>
                         <span className="text-[#D4AF37] font-bold">›</span>
                       </span>
                       <span className="block text-[11px] text-slate-300 mt-1">¿Dónde compro más barato? Compara precios en tiendas</span>
-                    </button>
-                    <button onClick={() => setTab('movs')} className="w-full mb-1 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
-                      <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
-                      <span className="text-[#D4AF37] font-bold">›</span>
                     </button>
                     <button onClick={() => setTab('reportes')} className="w-full mb-1 mt-2 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
                       <span className="flex items-center gap-3"><span className="text-xl">📊</span><span className="text-sm font-bold text-slate-100">Reportes</span></span>

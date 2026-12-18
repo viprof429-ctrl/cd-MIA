@@ -1,8 +1,11 @@
 {
-  "version": "2026-12-18.1",
-  "titulo": "📊 Presupuesto más visible",
+  "version": "2026-12-18.2",
+  "titulo": "🛒 Nuevo: Asesor de compras",
   "notas": [
-    "El Presupuesto ahora es una tarjeta en Inicio, justo arriba de Registro de Ing/Gas, con tu avance y una barra de color",
-    "Tus datos están a salvo: no se tocan con las actualizaciones"
+    "🛒 Asesor de compras: escribe tu lista de mercado o un producto y MIA te dice dónde está más barato (Montería primero). Lo encuentras en Inicio, debajo de Registro de Ing/Gas",
+    "Gratis: 15 búsquedas al mes. MIA Oro: 50. Las preguntas sobre lo ya encontrado no gastan búsqueda",
+    "📊 El Presupuesto ahora es una tarjeta en Inicio, arriba de Registro de Ing/Gas",
+    "🎂 Novedad: Cumpleaños en Multimedia, con avisos cada año y mensajes listos",
+    "Tus datos están a salvo: esta actualización no toca nada de lo que ya guardaste"
   ]
 }
