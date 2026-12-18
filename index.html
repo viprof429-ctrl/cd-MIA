@@ -3062,12 +3062,13 @@
           const [oro, setOro] = useState(false);
           const [maxOro, setMaxOro] = useState(50);
           const [foto, setFoto] = useState(null);
+          const [fotoOk, setFotoOk] = useState(false);
           const finRef = useRef(null);
           const quieroOro = () => notificar('Asesor de compras · MIA Oro 🥇', 'Con MIA Oro (pago único USD 5) tienes ' + maxOro + ' búsquedas de precios al mes con el asesor de compras, además de todas las funciones completas.');
           const $ = (n) => '$' + Math.round(n).toLocaleString('es-CO');
           useEffect(() => {
             let vivo = true;
-            supabaseApi.asesor(token, { accion: 'cupo' }).then((r) => { if (vivo && r.status === 200 && r.d.cupo) { setCupo(r.d.cupo); setOro(!!r.d.oro); if (r.d.max_oro) setMaxOro(r.d.max_oro); } });
+            supabaseApi.asesor(token, { accion: 'cupo' }).then((r) => { if (vivo && r.status === 200 && r.d.cupo) { setCupo(r.d.cupo); setOro(!!r.d.oro); if (r.d.max_oro) setMaxOro(r.d.max_oro); setFotoOk(!!r.d.foto); } });
             return () => { vivo = false; };
           }, []);
           useEffect(() => { if (finRef.current) finRef.current.scrollIntoView({ block: 'end' }); }, [msgs, cargando]);
@@ -3133,7 +3134,7 @@
                   <h2 className="text-lg font-extrabold text-[#D4AF37]">🛒 Asesor de compras</h2>
                   <span data-test="asesor-cupo" className={'text-[10px] font-bold px-2 py-1 rounded-lg border ' + (agotado ? 'text-red-300 border-red-500/40 bg-red-500/10' : 'text-emerald-200 border-emerald-500/40 bg-emerald-500/10')}>{cupo ? cupo.usadas + '/' + cupo.max : '…'}</span>
                 </div>
-                <p className="px-4 text-[11px] text-slate-400">📍 Montería · Compara precios de tiendas en línea. Pueden variar en la tienda física.{cupo ? ' Búsquedas este mes: ' + cupo.usadas + ' de ' + cupo.max + '. Las preguntas sobre lo ya encontrado no gastan.' : ''}</p>
+                <p className="px-4 text-[11px] text-slate-400">📍 Montería · Compara precios de tiendas en línea. Pueden variar en la tienda física.{cupo ? ' Búsquedas este mes: ' + cupo.usadas + ' de ' + cupo.max + '. Las preguntas sobre lo ya encontrado no gastan. No escribas datos personales.' : ''}</p>
                 <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
                   {msgs.length === 0 && (
                     <div className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-4">
@@ -3163,7 +3164,7 @@
                   {foto && <div className="mb-2 flex items-center gap-2"><img src={foto.vista} alt="" className="h-12 rounded-lg" /><button onClick={() => setFoto(null)} className="text-xs text-red-300 font-bold">Quitar</button></div>}
                   {agotado && !oro && <button onClick={() => quieroOro()} className="w-full mb-2 text-xs font-bold text-[#0D211A] bg-[#D4AF37] rounded-xl py-2">Llegaste a tu límite del mes · Conocer MIA Oro ({maxOro} búsquedas)</button>}
                   <div className="flex items-end gap-2">
-                    <label className="cursor-pointer text-xl px-2 py-2" title="Subir foto de lista o factura">📷<input data-test="asesor-foto" type="file" accept="image/*" className="hidden" onChange={elegirFoto} /></label>
+                    {fotoOk && <label className="cursor-pointer text-xl px-2 py-2" title="Subir foto de lista o factura">📷<input data-test="asesor-foto" type="file" accept="image/*" className="hidden" onChange={elegirFoto} /></label>}
                     <textarea data-test="asesor-input" value={texto} onChange={(e) => setTexto(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }} rows={2} maxLength={1500} placeholder={bloqueado ? 'Sin búsquedas este mes' : agotado ? 'Pregunta sobre lo que ya encontré' : 'Ej: arroz, aceite 900 ml y 30 huevos'} disabled={bloqueado} className="flex-1 bg-[#16382D] border border-emerald-900/50 rounded-xl px-3 py-2 text-sm text-white resize-none" />
                     <button data-test="asesor-enviar" onClick={() => enviar()} disabled={cargando || bloqueado || (!texto.trim() && !foto)} className="bg-emerald-600 disabled:opacity-40 text-white font-bold rounded-xl px-4 py-2.5 text-sm">Enviar</button>
                   </div>
