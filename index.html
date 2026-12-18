@@ -4934,17 +4934,6 @@
               <AvisosDoc avisos={avisosDoc} onListo={cerrarAvisoDoc} onManana={mananaAvisoDoc} />
               <AvisosCumple avisos={avisosCumple} onListo={cerrarAvisoCumple} onFelicitar={felicitarCumple} />
               <AvisosPago avisos={avisosPago} simbolo={simboloMoneda} onPagar={abrirPago} onLuego={posponerAviso} permisoNotif={permisoNotif} onPermiso={pedirPermisoNotif} />
-              {(tab === 'inicio' || tab === 'movs') && (() => {
-                const pp = presupuestos.find((x) => x.periodo === 'mensual') || presupuestos[0];
-                const ee = pp ? ejecucionPres(pp, movimientos) : null;
-                const pc = ee && ee.totTope > 0 ? Math.round(ee.totGas / ee.totTope * 100) : null;
-                return (
-                  <button data-test="btn-presupuesto" onClick={() => setVerPresupuesto(true)} className="w-full text-left bg-[#16382D] border-b border-[#D4AF37]/20 px-5 py-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#D4AF37]">📊 Presupuesto{pp ? ' ' + PERIODOS_PRES.find((x) => x[0] === pp.periodo)[1].toLowerCase() : ''}</span>
-                    <span className="text-[11px] text-slate-300 truncate">{pc !== null ? 'Has usado el ' + pc + ' % de tus topes' : (pp ? 'Define tus topes' : 'Planea tus ingresos y egresos')} ›</span>
-                  </button>
-                );
-              })()}
               <div className="flex-1 overflow-y-auto p-4 pb-28">
                 {tab === 'inicio' && (
                   <div>
@@ -4985,6 +4974,21 @@
                     <button onClick={() => setTab('cuentas')} className="w-full mt-3 bg-[#16382D] border border-emerald-900/40 text-emerald-400 font-bold text-sm py-2.5 rounded-2xl hover:bg-[#1B4332] transition">{t.verCuentas}</button>
                     <p data-test="wallet-neto" className="text-[12px] text-[#F0D98A] text-center font-bold mt-2">Patrimonio neto (disponible − deudas): {patrimonioTotal < 0 ? '-' : ''}{formatoCOP(Math.abs(patrimonioTotal), simboloMoneda)}</p>
                     <p className="text-[11px] text-emerald-200/70 text-center mt-1 mb-5">{t.subPatrimonio}</p>
+                    {(() => {
+                      const pp = presupuestos.find((x) => x.periodo === 'mensual') || presupuestos[0];
+                      const ee = pp ? ejecucionPres(pp, movimientos) : null;
+                      const pc = ee && ee.totTope > 0 ? Math.round(ee.totGas / ee.totTope * 100) : null;
+                      return (
+                        <button data-test="btn-presupuesto" onClick={() => setVerPresupuesto(true)} className="w-full mb-2 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 shadow-md transition active:scale-[.99] text-left">
+                          <span className="flex items-center justify-between">
+                            <span className="flex items-center gap-3"><span className="text-xl">📊</span><span className="text-sm font-bold text-slate-100">Presupuesto{pp ? ' ' + PERIODOS_PRES.find((x) => x[0] === pp.periodo)[1].toLowerCase() : ''}</span></span>
+                            <span className="text-[#D4AF37] font-bold">›</span>
+                          </span>
+                          <span className="block text-[11px] text-slate-300 mt-1">{pc !== null ? 'Has usado el ' + pc + ' % de tus topes' : (pp ? 'Define tus topes' : 'Planea tus ingresos y egresos')}</span>
+                          {pc !== null && <span className="block h-1.5 rounded-full bg-black/30 mt-2 overflow-hidden"><span className={'block h-full rounded-full ' + (pc >= 100 ? 'bg-red-400' : pc >= 80 ? 'bg-amber-400' : 'bg-emerald-400')} style={{ width: Math.min(100, pc) + '%' }}></span></span>}
+                        </button>
+                      );
+                    })()}
                     <button onClick={() => setTab('movs')} className="w-full mb-1 bg-[#16382D] hover:bg-[#1B4332] border border-[#D4AF37]/40 rounded-2xl p-3.5 flex items-center justify-between shadow-md transition active:scale-[.99]">
                       <span className="flex items-center gap-3"><span className="text-xl">💸</span><span className="text-sm font-bold text-slate-100">Registro de Ing/Gas</span></span>
                       <span className="text-[#D4AF37] font-bold">›</span>
