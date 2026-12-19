@@ -482,6 +482,27 @@
               return { status: res.status, d };
             } catch (err) { return { status: 0, d: {} }; }
           },
+          compras: {
+            async listar(token) {
+              try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_compras?select=*&order=fecha.desc,creado.desc&limit=3000`, { headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` } });
+                const d = await res.json().catch(() => []);
+                return res.ok && Array.isArray(d) ? { ok: true, filas: d } : { ok: false, filas: [] };
+              } catch (err) { return { ok: false, filas: [] }; }
+            },
+            async guardar(token, filas) {
+              try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_compras`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}`, 'Prefer': 'return=minimal' }, body: JSON.stringify(filas) });
+                return { ok: res.ok };
+              } catch (err) { return { ok: false }; }
+            },
+            async borrar(token, compraId) {
+              try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/mia_compras?compra_id=eq.${encodeURIComponent(compraId)}`, { method: 'DELETE', headers: { 'apikey': SUPABASE_ANON_KEY, 'Authorization': `Bearer ${token}` } });
+                return { ok: res.ok };
+              } catch (err) { return { ok: false }; }
+            },
+          },
           async estadoAcceso(token) {
             try {
               const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/estado_acceso`, {
@@ -3054,6 +3075,60 @@
 
         const TIPOS_OPINION = [['sugerencia', '💡 Sugerencia'], ['problema', '🛠 Algo no funciona'], ['felicitacion', '🎉 Me gusta']];
         const NO_CONSULTA_ASESOR = 'Éxito, Alkosto, Ktronix, Ara, Farmatodo, Cruz Verde y MercadoLibre';
+        // ---- Historial de compras: comparación sin IA (por código de barras o nombre parecido) ----
+        const normNombre = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const STOP_PROD = new Set(['de', 'la', 'el', 'los', 'las', 'con', 'sin', 'para', 'por', 'x', 'ml', 'lt', 'lts', 'gr', 'kg', 'und', 'un', 'una', 'unid', 'unidad', 'unidades', 'cc', 'l', 'g']);
+        const tokensProd = (s) => normNombre(s).replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').split(' ').filter((t) => t.length > 1 && !STOP_PROD.has(t));
+        const tamanoProd = (s) => { const out = []; const re = /(\d+(?:[.,]\d+)?)\s?(ml|lts|lt|l|gr|g|kg)\b/g; const t = String(s || '').toLowerCase(); let m; while ((m = re.exec(t))) { let v = parseFloat(m[1].replace(',', '.')); const u = m[2]; if (u === 'l' || u === 'lt' || u === 'lts') out.push(Math.round(v * 1000) + 'ml'); else if (u === 'kg') out.push(Math.round(v * 1000) + 'g'); else out.push(Math.round(v) + (u === 'ml' ? 'ml' : 'g')); } return out; };
+        const mismoProducto = (a, b) => {
+          if (a.ean && b.ean && String(a.ean) === String(b.ean)) return true;
+          const ta = tokensProd(a.nombre), tb = tokensProd(b.nombre); if (ta.length < 2 || tb.length < 2) return false;
+          const sb = new Set(tb); const inter = ta.filter((t) => sb.has(t)).length;
+          if (inter < 2 || inter / Math.min(ta.length, tb.length) < 0.75) return false;
+          const za = tamanoProd(a.nombre), zb = tamanoProd(b.nombre);
+          if (za.length && zb.length && !za.some((x) => zb.includes(x))) return false;
+          return true;
+        };
+        const agruparHist = (hist) => {
+          const orden = [...hist].sort((x, y) => (x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : String(x.creado).localeCompare(String(y.creado))));
+          const grupos = [];
+          for (const r of orden) { const g = grupos.find((q) => mismoProducto(q.rep, r)); if (g) g.filas.push(r); else grupos.push({ rep: r, filas: [r] }); }
+          return grupos;
+        };
+        const compararItems = (items, hist) => {
+          const grupos = agruparHist(hist);
+          return items.map((it) => { const g = grupos.find((q) => mismoProducto(q.rep, it)); if (!g) return null; const u = g.filas[g.filas.length - 1]; const antes = Number(u.precio_unit); const hoy = Number(it.precio_unit); return { fecha: u.fecha, tienda: u.tienda, antes, hoy, pct: antes ? (hoy - antes) / antes : 0 }; });
+        };
+        const compararBusqueda = (res, hist) => {
+          const grupos = agruparHist(hist); const out = [];
+          for (const r of res) {
+            const its = []; r.tiendas.forEach((t) => (t.items || []).forEach((it) => its.push({ tienda: t.tienda, nombre: it.n, ean: it.e, p: it.p })));
+            let n = 0;
+            for (const g of grupos) {
+              if (n >= 2) break;
+              const ok = its.filter((it) => mismoProducto(g.rep, it)); if (!ok.length) continue;
+              const mejor = ok.reduce((m, x) => (x.p < m.p ? x : m), ok[0]); const u = g.filas[g.filas.length - 1]; const antes = Number(u.precio_unit);
+              out.push({ nombre: g.rep.nombre, fecha: u.fecha, tiendaAntes: u.tienda, antes, tiendaHoy: mejor.tienda, hoy: mejor.p, pct: antes ? (mejor.p - antes) / antes : 0 }); n++;
+            }
+          }
+          return out;
+        };
+        const analisisAhorro = (hist) => {
+          const gs = agruparHist(hist).map((g) => { const por = {}; g.filas.forEach((f) => { por[f.compra_id] = f; }); return { nombre: g.rep.nombre, filas: Object.values(por) }; }).filter((g) => g.filas.length >= 2);
+          let base = 0, ahora = 0, sube = 0, baja = 0, igual = 0, extra = 0; const lista = [];
+          gs.forEach((g) => {
+            const f = g.filas; const p0 = Number(f[0].precio_unit), p1 = Number(f[f.length - 1].precio_unit), q = Number(f[f.length - 1].cantidad) || 1;
+            const min = f.reduce((m, x) => (Number(x.precio_unit) < Number(m.precio_unit) ? x : m), f[0]);
+            base += p0 * q; ahora += p1 * q; if (p1 > p0 * 1.005) sube++; else if (p1 < p0 * 0.995) baja++; else igual++;
+            const ex = Math.max(0, p1 - Number(min.precio_unit)) * q; extra += ex; lista.push({ nombre: g.nombre, p0, p1, pct: p0 ? (p1 - p0) / p0 : 0, mejor: min, ex });
+          });
+          const desde = hist.length ? hist.reduce((m, x) => (x.fecha < m ? x.fecha : m), hist[0].fecha) : '';
+          return { n: gs.length, sube, baja, igual, base, ahora, extra, lista, desde };
+        };
+        const pctTxt = (x) => (x > 0 ? '▲ ' : x < 0 ? '▼ ' : '= ') + Math.abs(x * 100).toFixed(1).replace('.', ',') + ' %';
+        const fechaCorta = (f) => { try { return new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }); } catch (e) { return f; } };
+        const hoyISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+
         const AsesorCompras = ({ token, notificar, pedirOro, onCerrar }) => {
           const [msgs, setMsgs] = useState([]);
           const [texto, setTexto] = useState('');
@@ -3063,9 +3138,19 @@
           const [maxOro, setMaxOro] = useState(50);
           const [foto, setFoto] = useState(null);
           const [fotoOk, setFotoOk] = useState(false);
+          const [vista, setVista] = useState('chat');
+          const [hist, setHist] = useState([]);
+          const [avisoFoto, setAvisoFoto] = useState(null);
+          const [leyendo, setLeyendo] = useState(false);
+          const [fac, setFac] = useState(null);
+          const [guardando, setGuardando] = useState(false);
+          const [compSel, setCompSel] = useState(null);
+          const recargarHist = () => supabaseApi.compras.listar(token).then((r) => { if (r.ok) setHist(r.filas); });
+          useEffect(() => { recargarHist(); }, []);
           const finRef = useRef(null);
           const quieroOro = () => notificar('Asesor de compras · MIA Oro 🥇', 'Con MIA Oro (pago único USD 5) tienes ' + maxOro + ' búsquedas de precios al mes con el asesor de compras, además de todas las funciones completas.');
           const $ = (n) => '$' + Math.round(n).toLocaleString('es-CO');
+          const limpiarTexto = (t) => String(t || '').replace(/\*\*(.+?)\*\*/gs, '$1').replace(/^[ \t]*[*-][ \t]+/gm, '• ').replace(/\*([^*\n]+)\*/g, '$1').replace(/#{1,4}[ \t]+/g, '');
           useEffect(() => {
             let vivo = true;
             supabaseApi.asesor(token, { accion: 'cupo' }).then((r) => { if (vivo && r.status === 200 && r.d.cupo) { setCupo(r.d.cupo); setOro(!!r.d.oro); if (r.d.max_oro) setMaxOro(r.d.max_oro); setFotoOk(!!r.d.foto); } });
@@ -3083,7 +3168,7 @@
               const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
               c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
               const d = c.toDataURL('image/jpeg', 0.8); URL.revokeObjectURL(url);
-              setFoto({ vista: d, b64: d.split(',')[1] });
+              setAvisoFoto({ vista: d, b64: d.split(',')[1] });
             };
             img.onerror = () => { URL.revokeObjectURL(url); notificar('No se pudo leer la foto', 'Prueba con otra imagen.'); };
             img.src = url;
@@ -3106,6 +3191,39 @@
             else if (r.status === 401) m = 'Tu sesión venció. Vuelve a iniciar sesión.';
             else if (r.d && r.d.error === 'imagen_sin_ia') m = 'Leer fotos todavía no está disponible. Escribe la lista de lo que quieres comprar.';
             setMsgs((p) => p.concat([{ rol: 'assistant', texto: m, aviso: true, upsell: r.status === 429 && !(r.d && (r.d.oro || r.d.error === 'dia')) }]));
+          };
+          const leerFactura = async () => {
+            const f = avisoFoto; if (!f) return; setAvisoFoto(null);
+            if (navigator.onLine === false) { notificar('Sin internet', 'Leer la factura necesita conexión.'); return; }
+            setLeyendo(true); setVista('chat');
+            const r = await supabaseApi.asesor(token, { accion: 'factura', imagen: f.b64 });
+            setLeyendo(false);
+            if (r.d && r.d.cupo) setCupo(r.d.cupo);
+            if (r.status === 200 && r.d.factura) { setFac({ tienda: r.d.factura.tienda || '', fecha: r.d.factura.fecha || hoyISO(), items: r.d.factura.items }); return; }
+            let m = 'No pude leer la factura. No se descontó tu búsqueda. Prueba con una foto más clara, derecha y con buena luz.';
+            if (r.status === 429 && r.d && r.d.error === 'dia') m = 'Hoy enviaste muchos mensajes al asesor. Vuelve mañana.';
+            else if (r.status === 429) m = 'Llegaste al límite de ' + (r.d.cupo ? r.d.cupo.max : '') + ' búsquedas de este mes. Leer una factura cuenta como una búsqueda.';
+            setMsgs((p) => p.concat([{ rol: 'assistant', texto: m, aviso: true }]));
+          };
+          const guardarFactura = async () => {
+            if (!fac || guardando) return; const its = fac.items.filter((x) => x.nombre && x.precio_unit > 0); if (!its.length) return;
+            setGuardando(true);
+            const cid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+            const fecha = /^\d{4}-\d{2}-\d{2}$/.test(fac.fecha) ? fac.fecha : hoyISO();
+            const filas = its.map((x) => ({ compra_id: cid, fecha, tienda: (fac.tienda || '').trim().slice(0, 40), nombre: x.nombre.slice(0, 80), nombre_norm: normNombre(x.nombre), ean: x.ean || '', cantidad: Number(x.cantidad) || 1, precio_unit: Number(x.precio_unit), total: Number(x.total) || Number(x.precio_unit) * (Number(x.cantidad) || 1) }));
+            const r = await supabaseApi.compras.guardar(token, filas);
+            setGuardando(false);
+            if (!r.ok) { notificar('No se pudo guardar', 'Revisa tu conexión e inténtalo de nuevo.'); return; }
+            const t = (fac.tienda || 'esa tienda'); setFac(null);
+            setMsgs((p) => p.concat([{ rol: 'assistant', texto: '✅ Guardé tu compra de ' + t + ' (' + its.length + ' productos). Cuando busques o cargues estos productos, te mostraré si subieron o bajaron.' }]));
+            recargarHist();
+          };
+          const noGuardar = () => { setFac(null); setMsgs((p) => p.concat([{ rol: 'assistant', texto: 'Listo, no la guardé.' }])); };
+          const borrarCompra = async (cid) => {
+            if (!window.confirm('¿Borrar esta compra de tu historial? No se puede deshacer.')) return;
+            const r = await supabaseApi.compras.borrar(token, cid);
+            if (!r.ok) { notificar('No se pudo borrar', 'Inténtalo de nuevo.'); return; }
+            setCompSel(null); recargarHist();
           };
           const ejemplos = ['Arroz, aceite, huevos x30 y detergente', 'Microondas de 20 litros', 'Asiento sanitario blanco', 'Acetaminofén 500 mg'];
           const Detalle = ({ res }) => (
@@ -3135,6 +3253,26 @@
                   <span data-test="asesor-cupo" className={'text-[10px] font-bold px-2 py-1 rounded-lg border ' + (agotado ? 'text-red-300 border-red-500/40 bg-red-500/10' : 'text-emerald-200 border-emerald-500/40 bg-emerald-500/10')}>{cupo ? cupo.usadas + '/' + cupo.max : '…'}</span>
                 </div>
                 <p className="px-4 text-[11px] text-slate-400">📍 Montería · Compara precios de tiendas en línea. Pueden variar en la tienda física.{cupo ? ' Búsquedas este mes: ' + cupo.usadas + ' de ' + cupo.max + '. Las preguntas sobre lo ya encontrado no gastan. No escribas datos personales.' : ''}</p>
+                <div className="px-4 pt-2 pb-1 flex gap-2">
+                  {[['chat', '🛒 Asesor'], ['compras', '🧾 Mis compras'], ['ahorro', '📈 Ahorro']].map(([k, l]) => (
+                    <button key={k} data-test={'asesor-tab-' + k} onClick={() => setVista(k)} className={'flex-1 text-[11px] font-bold rounded-xl py-1.5 border ' + (vista === k ? 'bg-emerald-600 text-white border-emerald-500' : 'text-emerald-200 border-emerald-500/30')}>{l}</button>
+                  ))}
+                </div>
+                {avisoFoto && (
+                  <div data-test="asesor-aviso-foto" className="absolute inset-0 z-10 bg-black/70 flex items-center justify-center p-5">
+                    <div className="bg-[#16382D] border border-[#D4AF37]/40 rounded-2xl p-4 max-w-sm w-full">
+                      <p className="font-extrabold text-[#D4AF37] text-sm">📷 Antes de leer tu factura</p>
+                      <p className="text-xs text-slate-200 mt-2">Tapa tu <b>nombre, cédula, teléfono y datos de pago</b>. MIA solo necesita los productos y los precios.</p>
+                      <p className="text-[11px] text-slate-400 mt-2">La lectura la hace una IA gratuita de Google, que puede usar lo que se le envía para mejorar sus productos. Leer una factura cuenta como una búsqueda.</p>
+                      <img src={avisoFoto.vista} alt="" className="rounded-xl mt-3 max-h-48 mx-auto" />
+                      <div className="flex gap-2 mt-3">
+                        <button data-test="asesor-foto-cancelar" onClick={() => setAvisoFoto(null)} className="flex-1 border border-slate-500/50 text-slate-200 font-bold rounded-xl py-2 text-sm">Cancelar</button>
+                        <button data-test="asesor-leer-factura" onClick={leerFactura} className="flex-1 bg-emerald-600 text-white font-bold rounded-xl py-2 text-sm">Leer factura</button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {vista === 'chat' && (<>
                 <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
                   {msgs.length === 0 && (
                     <div className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-4">
@@ -3149,12 +3287,45 @@
                     <div key={i} className={'flex ' + (m.rol === 'user' ? 'justify-end' : 'justify-start')}>
                       <div data-test={m.rol === 'user' ? 'asesor-msg-user' : 'asesor-msg-ia'} className={'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm ' + (m.rol === 'user' ? 'bg-emerald-600/30 text-white border border-emerald-500/40' : (m.aviso ? 'bg-[#3a2a12] text-amber-100 border border-amber-500/40' : 'bg-[#16382D] text-slate-100 border border-emerald-900/40'))}>
                         {m.vista && <img src={m.vista} alt="" className="rounded-xl mb-2 max-h-40" />}
-                        <p className="whitespace-pre-wrap">{m.texto}</p>
+                        <p className="whitespace-pre-wrap">{m.rol === 'user' ? m.texto : limpiarTexto(m.texto)}</p>
                         {m.upsell && <button onClick={() => quieroOro()} className="mt-2 text-xs font-bold text-[#0D211A] bg-[#D4AF37] rounded-xl px-3 py-1.5">Conocer MIA Oro</button>}
                         {m.resultados && m.resultados.length > 0 && <Detalle res={m.resultados} />}
+                        {m.resultados && m.resultados.length > 0 && (() => { const cmp = compararBusqueda(m.resultados, hist); if (!cmp.length) return null; return (
+                          <div data-test="asesor-historial" className="mt-2 rounded-xl border border-[#D4AF37]/40 bg-black/20 p-2 text-[11px]">
+                            <p className="font-bold text-[#D4AF37]">📒 Comparado con tus compras</p>
+                            {cmp.map((c, i) => (<p key={i} className="mt-1 text-slate-200">{c.nombre}: el {fechaCorta(c.fecha)}{c.tiendaAntes ? ' en ' + c.tiendaAntes : ''} pagaste {$(c.antes)}; hoy está en {$(c.hoy)} ({c.tiendaHoy}) <b className={c.pct > 0 ? 'text-red-300' : c.pct < 0 ? 'text-emerald-300' : 'text-slate-300'}>{pctTxt(c.pct)}</b></p>))}
+                          </div>); })()}
                       </div>
                     </div>
                   ))}
+                  {leyendo && <div className="text-xs text-emerald-300 animate-pulse">Leyendo tu factura…</div>}
+                  {fac && (() => { const comp = compararItems(fac.items, hist); const rep = comp.filter(Boolean); const base = rep.reduce((a, c) => a + c.antes, 0), hoy = rep.reduce((a, c) => a + c.hoy, 0); return (
+                    <div data-test="asesor-factura" className="bg-[#16382D] border border-[#D4AF37]/40 rounded-2xl p-3 text-sm">
+                      <p className="font-bold text-[#D4AF37]">🧾 Esto leí de tu factura</p>
+                      <p className="text-[11px] text-slate-400">Revisa que esté bien. Quita con ✕ lo que no sea un producto.</p>
+                      <div className="flex gap-2 mt-2">
+                        <input data-test="fac-tienda" value={fac.tienda} onChange={(e) => setFac({ ...fac, tienda: e.target.value })} placeholder="Almacén" className="flex-1 min-w-0 bg-[#0D211A] border border-emerald-900/50 rounded-lg px-2 py-1 text-xs text-white" />
+                        <input data-test="fac-fecha" type="date" value={fac.fecha} onChange={(e) => setFac({ ...fac, fecha: e.target.value })} className="bg-[#0D211A] border border-emerald-900/50 rounded-lg px-2 py-1 text-xs text-white" />
+                      </div>
+                      <div className="mt-2 space-y-1.5">
+                        {fac.items.map((it, i) => (
+                          <div key={i} data-test="fac-item" className="flex items-start gap-2 text-[12px]">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-white truncate">{it.nombre}{it.cantidad > 1 ? ' ×' + it.cantidad : ''}</p>
+                              {comp[i] && <p className="text-[11px] text-slate-300">Antes: {$(comp[i].antes)} ({fechaCorta(comp[i].fecha)}{comp[i].tienda ? ', ' + comp[i].tienda : ''}) <b className={comp[i].pct > 0 ? 'text-red-300' : comp[i].pct < 0 ? 'text-emerald-300' : 'text-slate-300'}>{pctTxt(comp[i].pct)}</b></p>}
+                            </div>
+                            <span className="font-bold text-white">{$(it.precio_unit)}</span>
+                            <button onClick={() => setFac({ ...fac, items: fac.items.filter((_, k) => k !== i) })} className="text-red-300 font-bold px-1">✕</button>
+                          </div>
+                        ))}
+                      </div>
+                      {rep.length > 0 && <p data-test="fac-resumen" className="mt-2 text-[11px] text-slate-200 border-t border-emerald-900/40 pt-2">Repetiste {rep.length} producto{rep.length > 1 ? 's' : ''} de compras anteriores: {comp.filter((c) => c && c.pct > 0.005).length === 1 ? '1 subió' : comp.filter((c) => c && c.pct > 0.005).length + ' subieron'}, {comp.filter((c) => c && c.pct < -0.005).length === 1 ? '1 bajó' : comp.filter((c) => c && c.pct < -0.005).length + ' bajaron'}. Por esos productos pagas {$(hoy)} frente a {$(base)} la vez anterior ({pctTxt(base ? (hoy - base) / base : 0)}).</p>}
+                      <p className="mt-3 font-bold text-white text-sm">¿Guardas esta compra para comparar precios en futuras compras?</p>
+                      <div className="flex gap-2 mt-2">
+                        <button data-test="fac-si" disabled={guardando || !fac.items.length} onClick={guardarFactura} className="flex-1 bg-emerald-600 disabled:opacity-40 text-white font-bold rounded-xl py-2 text-sm">{guardando ? 'Guardando…' : 'Sí, guardar'}</button>
+                        <button data-test="fac-no" onClick={noGuardar} className="flex-1 border border-slate-500/50 text-slate-200 font-bold rounded-xl py-2 text-sm">No</button>
+                      </div>
+                    </div>); })()}
                   {!cargando && msgs.length > 0 && (() => { const u = msgs[msgs.length - 1]; if (u.rol !== 'assistant' || u.aviso || !u.resultados || !u.resultados.length) return null; const sug = (u.sugerencias && u.sugerencias.length ? u.sugerencias : ['¿Y si compro todo en una sola tienda?', '¿Cuál sale más barato por unidad?', '¿Qué me recomiendas?']).slice(0, 3); return (
                     <div className="flex flex-wrap gap-2 items-center"><span className="text-[10px] text-slate-400 w-full">Preguntas sobre lo encontrado (no gastan búsqueda):</span>{sug.map((q, k) => <button key={k} data-test="asesor-sugerencia" onClick={() => enviar(q)} className="text-xs text-emerald-200 border border-emerald-500/40 bg-emerald-500/10 rounded-full px-3 py-1.5">{q}</button>)}</div>); })()}
                   {cargando && <div className="text-xs text-emerald-300 animate-pulse">Consultando precios en las tiendas…</div>}
@@ -3169,6 +3340,65 @@
                     <button data-test="asesor-enviar" onClick={() => enviar()} disabled={cargando || bloqueado || (!texto.trim() && !foto)} className="bg-emerald-600 disabled:opacity-40 text-white font-bold rounded-xl px-4 py-2.5 text-sm">Enviar</button>
                   </div>
                 </div>
+                </>)}
+                {vista === 'compras' && (() => {
+                  const grupos = {}; hist.forEach((f) => { (grupos[f.compra_id] = grupos[f.compra_id] || { id: f.compra_id, fecha: f.fecha, tienda: f.tienda, filas: [] }).filas.push(f); });
+                  const lista = Object.values(grupos).sort((x, y) => (x.fecha < y.fecha ? 1 : -1));
+                  return (
+                    <div data-test="asesor-compras" className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+                      {!lista.length && <div className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-4 text-xs text-slate-300">Aún no has guardado compras. Sube la foto de una factura con 📷 en la pestaña Asesor y, cuando MIA la lea, elige «Sí, guardar». Después podré decirte si lo que compras subió o bajó de precio.</div>}
+                      {lista.map((c) => {
+                        const total = c.filas.reduce((a, f) => a + Number(f.total || f.precio_unit * f.cantidad), 0);
+                        const abierto = compSel === c.id;
+                        const prev = abierto ? hist.filter((f) => f.compra_id !== c.id && f.fecha <= c.fecha) : [];
+                        const comp = abierto ? compararItems(c.filas.map((f) => ({ nombre: f.nombre, ean: f.ean, precio_unit: Number(f.precio_unit) })), prev) : [];
+                        return (
+                          <div key={c.id} data-test="compra-item" className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-3 text-sm">
+                            <button onClick={() => setCompSel(abierto ? null : c.id)} className="w-full flex items-center justify-between text-left">
+                              <span><span className="font-bold text-white">{c.tienda || 'Compra'}</span><span className="text-[11px] text-slate-400"> · {fechaCorta(c.fecha)} · {c.filas.length} productos</span></span>
+                              <span className="font-bold text-[#D4AF37]">{$(total)}</span>
+                            </button>
+                            {abierto && (
+                              <div className="mt-2 space-y-1">
+                                {c.filas.map((f, i) => (
+                                  <div key={f.id} className="flex justify-between gap-2 text-[12px]"><span className="text-slate-200 truncate">{f.nombre}{Number(f.cantidad) > 1 ? ' ×' + f.cantidad : ''}{comp[i] ? <b className={'ml-1 ' + (comp[i].pct > 0 ? 'text-red-300' : comp[i].pct < 0 ? 'text-emerald-300' : 'text-slate-300')}>{pctTxt(comp[i].pct)}</b> : null}</span><span className="text-white font-bold">{$(Number(f.precio_unit))}</span></div>
+                                ))}
+                                <p className="text-[10px] text-slate-400 pt-1">Los cambios (▲▼) comparan con la compra anterior del mismo producto.</p>
+                                <button data-test="compra-borrar" onClick={() => borrarCompra(c.id)} className="text-xs text-red-300 font-bold pt-1">Borrar esta compra</button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                {vista === 'ahorro' && (() => {
+                  const a = analisisAhorro(hist);
+                  const dif = a.ahora - a.base;
+                  return (
+                    <div data-test="asesor-ahorro" className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+                      {a.n === 0 && <div className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-4 text-xs text-slate-300">Para analizar tu ahorro necesito al menos dos compras guardadas con productos que se repitan. Guarda tus próximas facturas y aquí verás si lo que compras sube o baja.</div>}
+                      {a.n > 0 && (
+                        <>
+                          <div className="bg-[#16382D] border border-[#D4AF37]/40 rounded-2xl p-4">
+                            <p className="text-sm font-extrabold text-[#D4AF37]">¿Estás ahorrando?</p>
+                            <p data-test="ahorro-veredicto" className="text-sm text-white mt-2">{dif < 0 ? 'Sí: los ' + a.n + ' productos que repites te cuestan ' + $(-dif) + ' menos que la primera vez que los guardaste (' + pctTxt(a.base ? dif / a.base : 0) + ').' : dif > 0 ? 'Lo que repites cuesta ' + $(dif) + ' más que la primera vez (' + pctTxt(a.base ? dif / a.base : 0) + '). Puede ser por inflación o por cambiar de tienda.' : 'Lo que repites cuesta igual que la primera vez.'}</p>
+                            <p className="text-[11px] text-slate-300 mt-2">{a.sube === 1 ? '1 subió' : a.sube + ' subieron'} · {a.baja === 1 ? '1 bajó' : a.baja + ' bajaron'} · {a.igual} {a.igual === 1 ? 'igual' : 'iguales'}{a.desde ? ' · desde ' + fechaCorta(a.desde) : ''}</p>
+                            {a.extra > 0 && <p data-test="ahorro-extra" className="text-sm text-amber-200 mt-3">En tu última compra pagaste {$(a.extra)} de más frente al mejor precio que has pagado por esos mismos productos.</p>}
+                          </div>
+                          <div className="bg-[#16382D] border border-emerald-900/40 rounded-2xl p-3">
+                            <p className="text-xs font-bold text-emerald-300 mb-2">Producto por producto</p>
+                            {[...a.lista].sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct)).slice(0, 12).map((x, i) => (
+                              <div key={i} className="flex justify-between gap-2 text-[12px] py-0.5"><span className="text-slate-200 truncate">{x.nombre}</span><span className="whitespace-nowrap"><span className="text-slate-400">{$(x.p0)} → </span><b className="text-white">{$(x.p1)}</b> <b className={x.pct > 0 ? 'text-red-300' : x.pct < 0 ? 'text-emerald-300' : 'text-slate-300'}>{pctTxt(x.pct)}</b></span></div>
+                            ))}
+                          </div>
+                          <p className="text-[10px] text-slate-500">Agrupo los productos por código de barras o por nombre parecido; si una factura trae el nombre muy recortado, puede no unirlos. Es informativo, no asesoría financiera.</p>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           );
