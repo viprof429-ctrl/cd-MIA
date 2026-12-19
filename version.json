@@ -1,11 +1,12 @@
 {
-  "version": "2026-12-18.2",
-  "titulo": "🛒 Nuevo: Asesor de compras",
+  "version": "2026-12-18.3",
+  "titulo": "🧾 Nuevo: historial de compras en el Asesor",
   "notas": [
-    "🛒 Asesor de compras: escribe tu lista de mercado o un producto y MIA te dice dónde está más barato (Montería primero). Lo encuentras en Inicio, debajo de Registro de Ing/Gas",
-    "Gratis: 15 búsquedas al mes. MIA Oro: 50. Las preguntas sobre lo ya encontrado no gastan búsqueda",
-    "📊 El Presupuesto ahora es una tarjeta en Inicio, arriba de Registro de Ing/Gas",
-    "🎂 Novedad: Cumpleaños en Multimedia, con avisos cada año y mensajes listos",
-    "Tus datos están a salvo: esta actualización no toca nada de lo que ya guardaste"
+    "🧾 Sube la foto de una factura (📷 en el Asesor de compras) y MIA lee los productos y precios. Tú decides si la guardas para comparar después",
+    "📒 Al buscar un producto, el Asesor te dice si subió o bajó frente a lo que ya compraste. Mira tus compras guardadas en «Mis compras»",
+    "📈 Nueva pestaña «Ahorro»: te muestra si lo que repites cuesta más o menos que antes",
+    "Textos del Asesor más limpios (sin asteriscos)",
+    "🛒 Asesor de compras (Gratis 15 búsquedas al mes, MIA Oro 50) y 🎂 Cumpleaños en Multimedia siguen disponibles",
+    "Tus datos están a salvo: esta actualización no toca nada de lo que ya guardaste. Tus facturas guardadas son solo tuyas"
   ]
 }
